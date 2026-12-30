@@ -49,8 +49,11 @@ It was written with a lot of help from AI (Claude), and tested on a real puck an
 
 You need the Android SDK and Java 17 or 21. Then run `./gradlew testDebugUnitTest assembleDebug`.
 
-To look at the screens without a puck, install that debug build on an emulator and run
-`adb shell am start -n dev.diypuck.remote/.MainActivity --ez pretend true`.
+To use the app without a puck, install that debug build on an emulator and run
+`adb shell am start -n dev.diypuck.remote/.MainActivity --es puck near`. That gives you a pretend puck. Others are slow to answer, have a low
+battery or belong to the neighbour: see `app/src/debug/java/dev/diypuck/remote/PickRadio.kt`.
+
+`python tools/journey.py emulator-5554 out` walks through the app with those pucks and writes down every step.
 
 ## Credits and license
 

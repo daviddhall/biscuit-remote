@@ -13,6 +13,12 @@ class Maker(val name: String, val families: List<Family>)
 /** The TV codes that come with the app: assets/tv-codes.json, written by tools/build_codes.py. */
 class Library(val brands: List<Maker>, val hotels: List<Maker>, val common: List<Family>) {
 
+    /** Where a TV's codes came from: its brand or hotel system, or null and the common codes. */
+    fun origin(tv: Tv): Pair<String?, List<Family>> {
+        val maker = (brands + hotels).filter { maker -> maker.families.any { it.codes == tv.codes } }.let { all -> all.find { it.name == tv.brand } ?: all.firstOrNull() }
+        return if (maker == null) null to common else maker.name to maker.families
+    }
+
     companion object {
         fun load(context: Context): Library =
             read(JSONObject(context.assets.open("tv-codes.json").bufferedReader().use { it.readText() }))
@@ -28,8 +34,11 @@ class Library(val brands: List<Maker>, val hotels: List<Maker>, val common: List
     }
 }
 
-/** A TV the user has set up. It keeps its own copy of the codes, so a newer library can't break a working remote. */
-data class Tv(val id: Long, val name: String, val brand: String, val codes: Map<String, String>)
+/**
+ * A TV the user has set up. It keeps its own copy of the codes, so a newer library can't break a working remote.
+ * Not [tested] means it was saved without the puck, so the codes are a guess.
+ */
+data class Tv(val id: Long, val name: String, val brand: String, val codes: Map<String, String>, val tested: Boolean = true)
 
 /** Everything the app remembers, apart from which puck it uses ([PuckLink] does that). */
 class Store(context: Context) {
@@ -60,12 +69,12 @@ class Store(context: Context) {
     }
 
     private fun readTvs() = JSONArray(prefs.getString("tvs", "[]")).objects().map {
-        Tv(it.getLong("id"), it.getString("name"), it.getString("brand"), it.getJSONObject("codes").toCodes())
+        Tv(it.getLong("id"), it.getString("name"), it.getString("brand"), it.getJSONObject("codes").toCodes(), it.optBoolean("tested", true))
     }
 
     private fun writeTvs() {
         val array = JSONArray()
-        for (tv in tvs) array.put(JSONObject().put("id", tv.id).put("name", tv.name).put("brand", tv.brand).put("codes", JSONObject(tv.codes)))
+        for (tv in tvs) array.put(JSONObject().put("id", tv.id).put("name", tv.name).put("brand", tv.brand).put("codes", JSONObject(tv.codes)).put("tested", tv.tested))
         prefs.edit().putString("tvs", array.toString()).apply()
     }
 

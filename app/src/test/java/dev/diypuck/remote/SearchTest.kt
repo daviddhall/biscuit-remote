@@ -42,6 +42,13 @@ class SearchTest {
     }
 
     @Test
+    fun codesThatWereNeverTestedGoFirst() {
+        assertEquals(listOf("1", "2", "3", "B"), offered(Search(alike, alike[0].codes, tested = false)))
+        assertEquals(listOf("3", "B", "1", "2"), offered(Search(alike, alike[2].codes, tested = false)))
+        assertEquals(listOf("1", "2", "3", "B"), offered(Search(alike, mapOf("volup" to "Z"), tested = false)))
+    }
+
+    @Test
     fun codesFromSomewhereElseStartAtTheTop() =
         assertEquals(listOf("1", "2", "3", "B"), offered(Search(alike, mapOf("volup" to "Z"))))
 

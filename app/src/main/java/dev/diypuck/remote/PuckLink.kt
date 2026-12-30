@@ -1,39 +1,29 @@
 package dev.diypuck.remote
 
-import android.annotation.SuppressLint
-import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
-import android.bluetooth.BluetoothGattCallback
-import android.bluetooth.BluetoothGattCharacteristic
-import android.bluetooth.BluetoothManager
-import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
-import android.bluetooth.le.ScanCallback
-import android.bluetooth.le.ScanFilter
-import android.bluetooth.le.ScanResult
-import android.bluetooth.le.ScanSettings
 import android.content.Context
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.ParcelUuid
 import android.os.SystemClock
 import java.util.UUID
 
 /**
- * One Bluetooth link to one puck. Everything runs on the main thread; Android's callbacks are posted to it.
+ * One Bluetooth link to one puck. Everything runs on the main thread.
  *
  * A press made while disconnected is kept, the link is made, and then the press is sent. Only the latest such press is
  * kept, so impatient taps don't reach the TV in a burst. Presses older than [PRESS_LIFETIME_MS] are dropped, so a TV
  * never reacts to something pressed long ago.
+ *
+ * It only ever uses the puck the user said yes to. [find] looks for another one, which counts for nothing until [keep]; until then
+ * the old one stays saved. Pucks have no name or number to show, so blinking is how the user tells which one was found.
  *
  * A code must never stop halfway: the puck keeps the first part and spoils what follows. So leaving waits until the code
  * is out, and if the link breaks anyway, the next connection starts with [PuckMessage.cleanUp].
  *
  * The caller must hold BLUETOOTH_SCAN and BLUETOOTH_CONNECT before calling anything here.
  */
-@SuppressLint("MissingPermission")
-class PuckLink(private val context: Context, private val listener: Listener) {
+class PuckLink(context: Context, private val radio: Radio, private val listener: Listener) {
 
     enum class State { OFF, SCANNING, CONNECTING, READY }
 
@@ -64,9 +54,8 @@ class PuckLink(private val context: Context, private val listener: Listener) {
 
     private val main = Handler(Looper.getMainLooper())
     private val prefs = context.getSharedPreferences("puck", Context.MODE_PRIVATE)
-    private val adapter get() = context.getSystemService(BluetoothManager::class.java)?.adapter
 
-    private var gatt: BluetoothGatt? = null
+    private var line: Radio.Line? = null
     private val waiting = ArrayDeque<Press>()
     private val toRead = ArrayDeque<UUID>()
     private var busy = false
@@ -78,6 +67,19 @@ class PuckLink(private val context: Context, private val listener: Listener) {
     private var startedAt = 0L
     private var battery: Int? = null
     private var firmware: String? = null
+
+    /** Looking for a puck to use, or connected to one the user hasn't said yes to yet. */
+    var finding = false
+        private set
+    private val rejected = mutableSetOf<String>()
+    private val heard = mutableMapOf<String, Int>()
+    /** The puck being tried while [finding]. */
+    private var candidate: String? = null
+
+    private val saved get() = prefs.getString(KEY_ADDRESS, null)
+
+    /** The user has a puck, connected or not. */
+    val hasPuck get() = saved != null
 
     var state = State.OFF
         private set(value) {
@@ -91,25 +93,49 @@ class PuckLink(private val context: Context, private val listener: Listener) {
     fun connect() {
         stay()
         if (state != State.OFF) return
-        val bluetooth = adapter
-        if (bluetooth == null || !bluetooth.isEnabled) {
-            return giveUp(Problem.BLUETOOTH_OFF, "Bluetooth is off. Turn it on and try again.")
-        }
-        attempts = 0
-        startedAt = SystemClock.elapsedRealtime()
-        val saved = prefs.getString(KEY_ADDRESS, null)
-        if (saved == null) return scan()
-        startListening(saved)
-        open(bluetooth.getRemoteDevice(saved))
+        if (!radio.isOn) return giveUp(Problem.BLUETOOTH_OFF, "Bluetooth is off. Turn it on and try again.")
+        if (finding) return search()
+        startConnecting(saved ?: return giveUp(Problem.NO_PUCK, "No puck chosen yet"))
     }
 
-    /** Forget the saved puck, so the next [connect] takes the first one it finds. */
-    fun forget() {
+    /** Looks for a puck other than the one in use. */
+    fun find() {
+        restart()
+        finding = true
+        rejected.clear()
+        connect()
+    }
+
+    /** The user says the puck that was found is theirs. */
+    fun keep() {
+        if (!finding || state != State.READY) return
+        prefs.edit().putString(KEY_ADDRESS, candidate).apply()
+        finding = false
+        state = State.READY
+    }
+
+    /** Not this one: look on, without it. */
+    fun reject() {
+        candidate?.let(rejected::add)
+        restart()
+        connect()
+    }
+
+    /** Back to the puck in use, if there is one. */
+    fun stopFinding() {
+        if (!finding) return
+        restart()
+        finding = false
+        state = State.OFF
+        if (hasPuck) connect()
+    }
+
+    private fun restart() {
         shutDown()
-        if (state != State.OFF) state = State.OFF
-        prefs.edit().remove(KEY_ADDRESS).apply()
+        candidate = null
         battery = null
         firmware = null
+        if (state != State.OFF) state = State.OFF
         listener.onInfo(null, null)
     }
 
@@ -132,6 +158,7 @@ class PuckLink(private val context: Context, private val listener: Listener) {
                 return
             }
             shutDown(allOut)
+            finding = false
             if (state != State.OFF) state = State.OFF
         }
     }
@@ -193,43 +220,46 @@ class PuckLink(private val context: Context, private val listener: Listener) {
 
     // --- finding the puck ---
 
-    private val scanCallback = object : ScanCallback() {
-        override fun onScanResult(callbackType: Int, result: ScanResult) {
-            main.post {
-                if (state != State.SCANNING) return@post
-                stopScan()
-                listener.onLog("Found a puck, signal ${result.rssi} dBm")
-                open(result.device)
-            }
-        }
-
-        override fun onScanFailed(errorCode: Int) {
-            main.post {
-                if (state == State.SCANNING) giveUp(Problem.NOT_FOUND, "Scan failed (error $errorCode)")
-            }
-        }
-    }
+    private var scanning: AutoCloseable? = null
 
     private val scanTimeout = Runnable {
-        if (state == State.SCANNING) giveUp(Problem.NOT_FOUND, "No puck found. Is the battery in, and is the old PUCK app closed?")
+        if (state != State.SCANNING) return@Runnable
+        val nothingNew = saved in heard || heard.keys.any { it in rejected }
+        giveUp(if (nothingNew) Problem.NO_OTHER else Problem.NOT_FOUND, if (nothingNew) "No other puck found" else "No puck found")
     }
 
-    private fun scan() {
-        val scanner = adapter?.bluetoothLeScanner ?: return giveUp(Problem.BLUETOOTH_OFF, "Bluetooth is off")
+    private fun search() {
         state = State.SCANNING
         listener.onLog("Looking for a puck")
-        // Either is enough. Other models (PUCKmed, PUCKpro) have the same service under another name.
-        val filters = listOf(
-            ScanFilter.Builder().setDeviceName(NAME).build(),
-            ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build())
-        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-        scanner.startScan(filters, settings, scanCallback)
+        heard.clear()
+        scanning = radio.scan(null, { address, signal ->
+            if (state == State.SCANNING) {
+                val first = strongest() == null
+                heard[address] = signal
+                // The nearest is most likely the one that's meant, so give the others a moment too.
+                if (first && strongest() != null) main.postDelayed(pick, PICK_MS)
+            }
+        }, { error -> if (state == State.SCANNING) giveUp(Problem.NOT_FOUND, "Scan failed (error $error)") })
+            ?: return giveUp(Problem.BLUETOOTH_OFF, "Bluetooth is off")
         main.postDelayed(scanTimeout, SCAN_MS)
+    }
+
+    private fun strongest() = heard.filterKeys { it != saved && it !in rejected }.maxByOrNull { it.value }
+
+    private val pick = Runnable {
+        val (address, signal) = strongest() ?: return@Runnable
+        if (state != State.SCANNING) return@Runnable
+        stopScan()
+        listener.onLog("Found a puck, signal $signal dBm" + if (heard.size > 1) ", ${heard.size} in reach" else "")
+        candidate = address
+        startConnecting(address)
     }
 
     private fun stopScan() {
         main.removeCallbacks(scanTimeout)
-        if (state == State.SCANNING) adapter?.bluetoothLeScanner?.stopScan(scanCallback)
+        main.removeCallbacks(pick)
+        scanning?.close()
+        scanning = null
     }
 
     // --- connecting ---
@@ -239,41 +269,43 @@ class PuckLink(private val context: Context, private val listener: Listener) {
      * 1.2 s and the phone misses many of those. The results aren't used. Typical wait
      * over 7 connections each: 5.3 s without it, 2.8 s with it.
      */
-    private val listening = object : ScanCallback() {}
-    private var isListening = false
+    private var listening: AutoCloseable? = null
 
     private fun startListening(address: String) {
-        val scanner = adapter?.bluetoothLeScanner ?: return
-        val filter = ScanFilter.Builder().setDeviceAddress(address).build()
-        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-        scanner.startScan(listOf(filter), settings, listening)
-        isListening = true
+        listening = radio.scan(address, { _, _ -> }, { })
     }
 
     private fun stopListening() {
-        if (isListening) adapter?.bluetoothLeScanner?.stopScan(listening)
-        isListening = false
+        listening?.close()
+        listening = null
     }
 
     private val connectTimeout = Runnable { if (state == State.CONNECTING) retry("no answer") }
 
-    private fun open(device: BluetoothDevice) {
+    private fun startConnecting(address: String) {
+        attempts = 0
+        startedAt = SystemClock.elapsedRealtime()
+        startListening(address)
+        open(address)
+    }
+
+    private fun open(address: String) {
         attempts++
         state = State.CONNECTING
         busy = false
         toRead.clear()
         main.postDelayed(connectTimeout, ANSWER_MS)
-        gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+        line = radio.open(address, events)
     }
 
     private fun retry(why: String) {
-        val device = gatt?.device
-        closeGatt()
-        if (device != null && SystemClock.elapsedRealtime() - startedAt < KEEP_TRYING_MS) {
+        val address = line?.address
+        closeLine()
+        if (address != null && SystemClock.elapsedRealtime() - startedAt < KEEP_TRYING_MS) {
             listener.onLog("Connection attempt $attempts failed ($why), trying again")
-            open(device)
+            open(address)
         } else {
-            giveUp(Problem.NO_ANSWER, "Could not connect ($why). Is the puck nearby, and is the old PUCK app closed?")
+            giveUp(if (finding) Problem.WONT_CONNECT else Problem.NO_ANSWER, "Could not connect ($why)")
         }
     }
 
@@ -290,68 +322,56 @@ class PuckLink(private val context: Context, private val listener: Listener) {
         if (!clean) rememberCut()
         stopScan()
         stopListening()
-        closeGatt()
+        closeLine()
         dropWaiting()
         main.removeCallbacks(waitedTooLong)
     }
 
     /** Notes that this puck may hold part of a code. Kept on the phone, because the puck doesn't forget it either. */
     private fun rememberCut() {
-        val address = gatt?.device?.address ?: return
+        val address = line?.address ?: return
         if (state == State.READY && SystemClock.elapsedRealtime() - lastCodeAt < CUT_MS) prefs.edit().putString(KEY_CUT, address).apply()
     }
 
-    private fun closeGatt() {
+    private fun closeLine() {
         main.removeCallbacks(connectTimeout)
         main.removeCallbacks(noReply)
-        gatt?.disconnect()
-        gatt?.close()
-        gatt = null
+        line?.close()
+        line = null
         busy = false
     }
 
-    private val callback = object : BluetoothGattCallback() {
-        /** Runs [block] on the main thread, unless this link has been replaced or closed meanwhile. */
-        private fun onMain(from: BluetoothGatt, block: () -> Unit) {
-            main.post { if (from === gatt) block() }
+    private val events = object : Radio.Events {
+        override fun onConnected() {
+            // The puck answered, so give the service list its own time.
+            main.removeCallbacks(connectTimeout)
+            main.postDelayed(connectTimeout, SERVICES_MS)
+            if (line?.listServices() != true) retry("could not list services")
         }
 
-        override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) = onMain(g) {
-            when {
-                newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS -> {
-                    // The puck answered, so give the service list its own time.
-                    main.removeCallbacks(connectTimeout)
-                    main.postDelayed(connectTimeout, SERVICES_MS)
-                    if (!g.discoverServices()) retry("could not list services")
-                }
-                state == State.CONNECTING -> retry("status $status")
-                else -> dropped("status $status")
-            }
-        }
+        override fun onClosed(status: Int) = if (state == State.CONNECTING) retry("status $status") else dropped("status $status")
 
-        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) = onMain(g) {
-            if (status != BluetoothGatt.GATT_SUCCESS) return@onMain retry("service list failed, status $status")
-            if (find(g, IR_CODE) == null || find(g, ALERT) == null) {
-                prefs.edit().remove(KEY_ADDRESS).apply()
-                return@onMain giveUp(Problem.NOT_A_PUCK, "That device is not a puck we understand")
+        override fun onServices(status: Int) {
+            if (status != BluetoothGatt.GATT_SUCCESS) return retry("service list failed, status $status")
+            val puck = line ?: return
+            if (!puck.has(IR_CODE) || !puck.has(ALERT)) {
+                if (!finding) prefs.edit().remove(KEY_ADDRESS).apply()
+                return giveUp(Problem.NOT_A_PUCK, "That device is not a puck we understand")
             }
             main.removeCallbacks(connectTimeout)
             stopListening()
-            prefs.edit().putString(KEY_ADDRESS, g.device.address).apply()
-            // Faster link while in use; the puck may ask for a slower one later.
-            g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
             listener.onLog("Connected in ${SystemClock.elapsedRealtime() - startedAt} ms")
             // Before the state changes: hearing "ready" makes the setup screen ask for a blink at once.
-            if (prefs.getString(KEY_CUT, null) == g.device.address) waiting.addFirst(cleanUp())
+            if (prefs.getString(KEY_CUT, null) == puck.address) waiting.addFirst(cleanUp())
             state = State.READY
             toRead.addAll(listOf(BATTERY, FIRMWARE))
             pump()
         }
 
-        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) = onMain(g) {
+        override fun onWritten(status: Int) {
             replied()
-            val press = waiting.firstOrNull() ?: return@onMain
-            if (status != BluetoothGatt.GATT_SUCCESS) return@onMain dropped("${press.label} failed, status $status")
+            val press = waiting.firstOrNull() ?: return
+            if (status != BluetoothGatt.GATT_SUCCESS) return dropped("${press.label} failed, status $status")
             if (++press.next == press.chunks.size) {
                 waiting.removeFirst()
                 val bytes = press.chunks.sumOf { it.size }
@@ -362,17 +382,7 @@ class PuckLink(private val context: Context, private val listener: Listener) {
             pump()
         }
 
-        override fun onCharacteristicRead(
-            g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, status: Int,
-        ) = onMain(g) { readDone(c.uuid, value, status) }
-
-        /** Android 12 calls this one instead. */
-        @Deprecated("Replaced in Android 13")
-        @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-        override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
-            val value = c.value?.copyOf() ?: ByteArray(0)
-            onMain(g) { readDone(c.uuid, value, status) }
-        }
+        override fun onRead(part: UUID, value: ByteArray, status: Int) = readDone(part, value, status)
     }
 
     private fun cleanUp() = Press("clean-up", IR_CODE, { PuckMessage.cleanUp }) { if (it) prefs.edit().remove(KEY_CUT).apply() }
@@ -383,11 +393,13 @@ class PuckLink(private val context: Context, private val listener: Listener) {
         listener.onLog("Link closed ($why). The next press reconnects.")
         if (leaving) {
             shutDown()
+            finding = false
             state = State.OFF
             return
         }
+        if (finding) return giveUp(Problem.WONT_CONNECT, "Lost the puck that was found")
         rememberCut()
-        closeGatt()
+        closeLine()
         state = State.OFF
         val now = SystemClock.elapsedRealtime()
         waiting.removeAll { it.isCleanUp }   // the next link adds a new one
@@ -434,7 +446,7 @@ class PuckLink(private val context: Context, private val listener: Listener) {
 
     /** Android allows one Bluetooth operation at a time. Presses go first, then battery and version reads. */
     private fun pump() {
-        val g = gatt ?: return
+        val puck = line ?: return
         if (busy || state != State.READY) return
         val now = SystemClock.elapsedRealtime()
         while (waiting.firstOrNull()?.let { !it.started && now - it.at > PRESS_LIFETIME_MS } == true) {
@@ -444,7 +456,6 @@ class PuckLink(private val context: Context, private val listener: Listener) {
         }
         val press = waiting.firstOrNull()
         if (press != null) {
-            val target = find(g, press.uuid) ?: return
             if (press.chunks.sumOf { it.size } > PuckMessage.PUCK2_MAX_BYTES && !press.isCleanUp) {
                 waiting.removeFirst()
                 listener.onLog("${press.label} is too long; the PUCK 2 drops anything over ${PuckMessage.PUCK2_MAX_BYTES} bytes")
@@ -452,40 +463,28 @@ class PuckLink(private val context: Context, private val listener: Listener) {
                 main.post { pump() }
                 return
             }
-            val result = write(g, target, press.chunks[press.next])
+            val result = puck.write(press.uuid, press.chunks[press.next])
             if (result == BluetoothStatusCodes.SUCCESS) {
                 press.started = true
                 if (press.uuid == IR_CODE) lastCodeAt = now
                 waitForReply()
             } else if (++refusals <= MOST_REFUSALS) {
                 // Refused pieces never left the phone, so the same one can be offered again.
-                main.postDelayed({ if (g === gatt) pump() }, 50)
+                main.postDelayed({ if (puck === line) pump() }, 50)
             } else {
                 dropped("${press.label} could not be sent, code $result")
             }
             return
         }
-        while (!busy && toRead.isNotEmpty()) if (find(g, toRead.removeFirst())?.let(g::readCharacteristic) == true) waitForReply()
+        while (!busy && toRead.isNotEmpty()) if (puck.read(toRead.removeFirst())) waitForReply()
     }
-
-    @Suppress("DEPRECATION")   // Android 12 only has the old way
-    private fun write(g: BluetoothGatt, target: BluetoothGattCharacteristic, piece: ByteArray): Int {
-        val type = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return g.writeCharacteristic(target, piece, type)
-        target.writeType = type
-        target.value = piece
-        return if (g.writeCharacteristic(target)) BluetoothStatusCodes.SUCCESS else BluetoothStatusCodes.ERROR_UNKNOWN
-    }
-
-    private fun find(g: BluetoothGatt, uuid: UUID): BluetoothGattCharacteristic? =
-        g.services.firstNotNullOfOrNull { it.getCharacteristic(uuid) }
 
     private companion object {
-        const val NAME = "PUCK"
         const val KEY_ADDRESS = "address"
         /** The address of a puck that may hold part of a code. */
         const val KEY_CUT = "cut"
         const val SCAN_MS = 12_000L
+        const val PICK_MS = 2_500L
         /** Starting over is quick, and a stuck attempt rarely recovers by waiting longer. */
         const val ANSWER_MS = 3_000L
         const val KEEP_TRYING_MS = 30_000L
@@ -499,7 +498,6 @@ class PuckLink(private val context: Context, private val listener: Listener) {
         /** A lost link is noticed some seconds late, so a code sent this shortly before may not have arrived. */
         const val CUT_MS = 10_000L
 
-        val SERVICE: UUID = UUID.fromString("0783b03e-8535-b5a0-7140-a304d2495cb7")
         val IR_CODE: UUID = UUID.fromString("0783b03e-8535-b5a0-7140-a304d2495cba")
         val ALERT: UUID = short("2a06")
         val BATTERY: UUID = short("2a19")

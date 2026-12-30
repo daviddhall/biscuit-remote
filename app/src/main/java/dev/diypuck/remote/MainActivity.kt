@@ -8,7 +8,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -56,10 +55,6 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
     private var toggle = false
     private var toast: Toast? = null
 
-    /** For looking at the screens on an emulator, which has no puck: `am start ... --ez pretend true`, debug builds only. */
-    private val pretend by lazy {
-        applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && intent.getBooleanExtra("pretend", false)
-    }
     private val letScreenSleep = Runnable { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
 
     private val bluetoothSwitched = object : BroadcastReceiver() {
@@ -75,7 +70,7 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
         super.onCreate(savedInstanceState)
         store = Store(this)
         thread { library }   // reading the codes takes a moment, so have them ready before anyone needs them
-        link = PuckLink(applicationContext, this)
+        link = PuckLink(applicationContext, pickRadio(this), this)
         frame = FrameLayout(this)
         frame.setOnApplyWindowInsetsListener { view, insets ->
             val taken = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
@@ -158,27 +153,25 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
     }
 
     override fun send(spoken: String, code: String, done: (Boolean) -> Unit) = withPermission(done) {
-        if (pretend) {
-            onSent()
-            done(true)
-        } else {
-            // Flips only once the code is out: a TV that missed a press must not take the next one for the same press held.
-            link.send(spoken, { wentOut ->
-                if (wentOut) toggle = !toggle
-                done(wentOut)
-            }) { message(code, !toggle) }
-        }
+        // Flips only once the code is out: a TV that missed a press must not take the next one for the same press held.
+        link.send(spoken, { wentOut ->
+            if (wentOut) toggle = !toggle
+            done(wentOut)
+        }) { message(code, !toggle) }
     }
 
-    override fun blink() = withPermission { if (!pretend) link.blink() }
+    override fun blink() = withPermission { link.blink() }
 
-    override fun connect() = withPermission {
-        if (pretend) status = Status(PuckLink.State.READY, battery = 84, firmware = "4.01") else link.connect()
-    }
+    override fun connect() = withPermission { link.connect() }
 
-    override fun findAnotherPuck() {
-        link.forget()
-        connect()
+    override fun findPuck() = withPermission { link.find() }
+
+    override fun keepPuck() = link.keep()
+
+    override fun rejectPuck() = withPermission { link.reject() }
+
+    override fun stopFinding() {
+        if (permitted()) link.stopFinding()
     }
 
     @SuppressLint("MissingPermission")   // withPermission checks it
@@ -186,6 +179,7 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
         Problem.NO_PERMISSION_SETTINGS ->
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
         Problem.BLUETOOTH_OFF -> withPermission { startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }
+        Problem.NO_PUCK, Problem.NOT_A_PUCK -> Setup(this).anotherPuck()
         else -> connect()
     }
 
@@ -226,7 +220,7 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
 
     override fun onFix() = fix()
 
-    override fun onAnotherPuck() = findAnotherPuck()
+    override fun onAnotherPuck() = Setup(this).anotherPuck()
 
     private fun message(code: String, toggle: Boolean) = PuckMessage.from(TvCode.signal(code, toggle))
 
@@ -292,7 +286,8 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
 
     override fun onState(state: PuckLink.State) {
         val over = state == PuckLink.State.OFF || state == PuckLink.State.READY
-        status = status.copy(state = state, problem = null, waiting = if (over) null else status.waiting)
+        status = status.copy(state = state, problem = null, waiting = if (over) null else status.waiting,
+            finding = link.finding, hasPuck = link.hasPuck)
     }
 
     override fun onProblem(problem: Problem) {

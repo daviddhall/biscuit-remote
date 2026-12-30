@@ -23,8 +23,8 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
     private var sawPuck = false
     private var noPuck = false
 
-    /** Skips finding the puck when it's already there. */
-    fun start() = if (app.status.ready) brands() else puck()
+    /** Skips finding the puck when there already is one. */
+    fun start() = if (app.status.hasPuck) brands() else puck()
 
     fun welcome() {
         app.show(Page(kit.page(null, null, centred = true, footer = kit.primary("Get started") { puck() }) {
@@ -48,54 +48,81 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
 
     // --- 1: the puck ---
 
-    /** With [only], this is just about the puck: no TV follows. */
-    fun puck(only: Boolean = false) {
+    /** Just the puck, no TV: for finding one later, or a different one. */
+    fun anotherPuck() {
+        app.findPuck()
+        puck(only = true)
+    }
+
+    private fun puck(only: Boolean = false) {
         sawPuck = true
         val biscuit = BiscuitView(kit)
         val title = centred(kit.heading("", 26f)).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         val text = centred(kit.label("", 17f, look.dim))
         var act = { }
+        var actOther = { }
         val button = kit.primary("") { act() }
+        val other = kit.secondary("") { actOther() }
+        val away = { app.stopFinding(); leave() }
+        val on = {
+            app.stopFinding()
+            val untested = app.store.tv?.takeIf { only && !it.tested }
+            if (untested != null) Setup(app, untested).testNow() else if (only) leave() else brands()
+        }
+        val again = kit.quiet("Blink again") { app.blink() }
         val skip = kit.quiet("I don\u2019t have my puck with me") {
             noPuck = true
-            brands()
+            on()
         }
-        val other = kit.quiet("Use a different puck") { app.findAnotherPuck() }
-        var greeted = false
         val footer = kit.column().apply {
             put(button)
-            put(other, 4)
+            put(other, 8)
+            put(again)
             if (!only) put(skip)
         }
-        fun say(heading: String, body: String, press: String?, searching: Boolean, action: () -> Unit = {}) {
+        fun say(heading: String, body: String, first: Pair<String, () -> Unit>?, second: Pair<String, () -> Unit>? = null) {
             title.text = heading
             text.text = body
-            act = action
-            button.text = press ?: ""
-            button.visibility = if (press == null) View.INVISIBLE else View.VISIBLE
-            biscuit.searching = searching
+            button.text = first?.first
+            act = first?.second ?: { }
+            button.visibility = if (first == null) View.GONE else View.VISIBLE
+            other.text = second?.first
+            actOther = second?.second ?: { }
+            other.visibility = if (second == null) View.GONE else View.VISIBLE
         }
-        app.show(Page(kit.page(if (only) "Your puck" else step(1, "Your puck"), leave, footer, true) {
+        var blinked = false
+        app.show(Page(kit.page(if (only) "Your puck" else step(1, "Your puck"), away, footer, true) {
             addView(biscuit, LinearLayout.LayoutParams(kit.dp(200), kit.dp(200)))
             put(title, 12)
             put(text, 8)
-        }, leave) { now ->
-            other.visibility = if (now.maybeAnotherPuck) View.VISIBLE else View.GONE
-            skip.visibility = if (now.ready) View.GONE else View.VISIBLE
+        }, away) { now ->
+            val problem = now.problem?.takeIf { it != Problem.NO_PUCK }
+            val met = now.finding && now.ready
+            val keepOld = if (now.hasPuck && only) "Keep the puck I have" to away else null
+            biscuit.searching = now.finding && now.busy
+            again.visibility = if (met) View.VISIBLE else View.GONE
+            skip.visibility = if (now.hasPuck || met) View.GONE else View.VISIBLE
             when {
-                now.ready -> {
+                problem == Problem.WONT_CONNECT -> say(problem.title, problem.help, problem.button to app::connect,
+                    keepOld ?: ("Look for another one" to app::rejectPuck))
+                problem == Problem.NO_PERMISSION_SETTINGS || problem == Problem.BLUETOOTH_OFF -> say(problem.title, problem.help, problem.button to app::fix, keepOld)
+                problem != null && (now.finding || !now.hasPuck) -> say(problem.title, problem.help, problem.button to app::findPuck, keepOld)
+                met -> {
                     val battery = now.battery?.let { if (now.batteryLow) " Its battery is low ($it%), so change it soon." else " Its battery is at $it%." } ?: ""
-                    say("Found it!", "Your puck\u2019s light is blinking to say hello.$battery", if (only) "Done" else "Next", false) { if (only) leave() else brands() }
-                    if (!greeted) {
-                        greeted = true
-                        app.blink()
-                    }
+                    say("Is your puck blinking?", "Biscuit found one and made its light blink.$battery",
+                        "Yes, use this one" to { app.keepPuck(); on() }, "No, look for another" to app::rejectPuck)
+                    if (!blinked) app.blink()
                 }
-                now.problem != null -> say(now.problem.title, now.problem.help, now.problem.button, false) { app.fix() }
-                now.busy -> say("Looking for your puck", "Keep it close to your phone. This can take a few seconds.", null, true)
+                now.finding && now.state == PuckLink.State.CONNECTING ->
+                    say("Found one", "Connecting to it. That can take a few tries, up to half a minute.", null, keepOld)
+                now.finding -> say(if (now.hasPuck) "Looking for another puck" else "Looking for your puck",
+                    "Hold your phone near the one you want.", null, keepOld)
+                now.hasPuck && only -> say("You still have your own puck", "Biscuit stopped looking for another one.", "Look for another" to app::findPuck, keepOld)
+                now.hasPuck -> say("You have a puck", "On to the TV.", "Next" to on, "Look for another puck" to app::findPuck)
                 else -> say("Let\u2019s find your puck",
-                    "Put it next to your phone. If Android asks about nearby devices, tap Allow.", "Find my puck", false) { app.connect() }
+                    "Put it next to your phone. If Android asks about nearby devices, tap Allow.", "Find my puck" to app::findPuck)
             }
+            blinked = met
         })
     }
 
@@ -150,11 +177,17 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
 
     // --- 3: which code works ---
 
+    /** The test that was skipped when this TV was saved without the puck. */
+    private fun testNow() {
+        val (maker, families) = app.library.origin(replacing!!)
+        test(maker, families, "Home", app::home)
+    }
+
     /**
      * One tap per try, until the TV reacts. If other buttons turn out not to work, Help offers the sets after this one.
      */
-    private fun test(maker: String?, families: List<Family>, place: String) {
-        val tries = Search(families, replacing?.codes)
+    private fun test(maker: String?, families: List<Family>, place: String, back: () -> Unit = ::brands) {
+        val tries = Search(families, replacing?.codes, replacing?.tested ?: true)
         val title = kit.heading("", 26f).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
@@ -175,7 +208,7 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
             addView(no, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = kit.dp(12) })
             addView(yes, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
-        val unsure = kit.quiet("Save without testing") { save(tries.family, maker, place) }
+        val unsure = kit.quiet("Save without testing") { name(tries.family, maker, place, tested = false) }
         val footer = kit.column().apply {
             put(answers)
             put(unsure)
@@ -221,7 +254,7 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
             draw()
         }
         kit.press(send) {
-            if (now.problem != null) app.fix() else if (!pressed) {
+            if (now.problem == Problem.NO_PUCK) puck() else if (now.problem != null) app.fix() else if (!pressed) {
                 val number = tries.number
                 pressed = true
                 failed = false
@@ -239,7 +272,6 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
         }
         kit.press(yes) { name(tries.family, maker, place) }
         kit.press(no) { if (tries.next()) next() else nothingWorked(maker, families, place) }
-        val back = { brands() }
         app.show(Page(kit.page(step(3, maker ?: "Common codes"), back, footer, true) {
             put(title)
             put(text, 8)
@@ -284,12 +316,10 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
 
     // --- 4: the name ---
 
-    private fun save(family: Family, maker: String?, place: String) = name(family, maker, place)
-
-    private fun name(family: Family, maker: String?, place: String) {
+    private fun name(family: Family, maker: String?, place: String, tested: Boolean = true) {
         val brand = maker ?: family.brand ?: "TV"
         if (replacing != null) {
-            val better = replacing.copy(brand = brand, codes = family.codes)
+            val better = replacing.copy(brand = brand, codes = family.codes, tested = tested)
             app.store.save(better)
             app.store.use(better)
             return app.home()
@@ -318,7 +348,7 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
         mark(choices.first())
         field.onChange { mark(it.trim()) }
         val done = kit.primary("Save") {
-            val tv = Tv(System.currentTimeMillis(), field.text.toString().trim().ifEmpty { choices.first() }, brand, family.codes)
+            val tv = Tv(System.currentTimeMillis(), field.text.toString().trim().ifEmpty { choices.first() }, brand, family.codes, tested)
             app.store.save(tv)
             app.store.use(tv)
             finished(tv)
@@ -336,7 +366,12 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
 
     private fun finished(tv: Tv) = app.show(Page(kit.page(null, null, kit.primary("Open the remote") { app.home() }, true) {
         addView(BiscuitView(kit), LinearLayout.LayoutParams(kit.dp(150), kit.dp(150)))
-        put(centred(kit.heading("${tv.name} is ready", 28f)))
+        put(centred(kit.heading(if (tv.tested) "${tv.name} is ready" else "${tv.name} is saved, but not tested yet", 28f)))
+        if (!tv.tested) {
+            val next = if (app.status.hasPuck) "If the buttons do nothing, go to Settings, then \u201cThe TV isn\u2019t reacting\u201d."
+                else "Once you\u2019ve found your puck, one button shows if they\u2019re right."
+            put(centred(kit.label("Its codes are a best guess. $next", 17f, look.dim)), 8)
+        }
         listOf(
             R.drawable.ic_volume to "Your phone\u2019s volume buttons change the TV\u2019s volume while Biscuit is open.",
             R.drawable.key_arrows to "Hold an arrow or a volume button to keep going.",

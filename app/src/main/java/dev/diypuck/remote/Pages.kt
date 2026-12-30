@@ -63,16 +63,15 @@ class Pages(private val app: App) {
         val puck = kit.label("", 17f, bold = true)
         val note = kit.label("", 15f, look.dim)
         val fix = kit.primary("") { app.fix() }
+        val blink = kit.item("Blink its light", "To see which puck you\u2019re using", end = null) { app.blink() }
+        val another = kit.item("Switch to another puck", "You keep this one until you\u2019ve found the other") { Setup(app, leave = ::settings).anotherPuck() }
         app.show(Page(kit.page("Settings", app::home) {
             put(section("Your puck"))
             put(puck, 6)
             put(note, 2)
             put(fix, 12)
-            put(kit.item("Blink its light", "To see which puck you\u2019re using", end = null) { app.blink() }, 14)
-            put(kit.item("Use a different puck", "Forgets this one and looks for another") {
-                app.findAnotherPuck()
-                Setup(app, leave = ::settings).puck(only = true)
-            }, 8)
+            put(blink, 14)
+            put(another, 8)
 
             put(section("Look"), 26)
             put(kit.row().apply {
@@ -99,6 +98,8 @@ class Pages(private val app: App) {
                 now.busy -> "Connecting"
                 else -> "Not connected"
             }
+            blink.visibility = if (now.hasPuck) View.VISIBLE else View.GONE
+            another.visibility = blink.visibility
             fix.text = now.problem?.button
             fix.visibility = if (now.problem == null) View.GONE else View.VISIBLE
             note.text = when {
