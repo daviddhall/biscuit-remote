@@ -117,6 +117,7 @@ private class PretendRadio(private val choice: File) : Radio {
         private val puck = pucks.find { it.address == address }
         private var pieces = 0
         private var cleaning = 0
+        private var code = byteArrayOf()
 
         init {
             val misses = tried.getOrDefault(address, 0)
@@ -140,6 +141,15 @@ private class PretendRadio(private val choice: File) : Radio {
             if (piece.size == 1) room("Puck ${puck?.name}'s light comes on")
             else if (piece[0] == 0x33.toByte() && piece.getOrNull(2) == 0x33.toByte()) room("Puck ${puck?.name} sends a code to the TV")
             else if (piece[0] == 0x33.toByte() && piece.getOrNull(2) == 0x20.toByte() && ++cleaning == 1) room("Puck ${puck?.name} is being cleared of an old code")
+            // A short name for each code, so a walk can tell whether two presses sent the same one.
+            if (code.isNotEmpty() || piece[0] == 0x33.toByte() && piece.getOrNull(2) == 0x33.toByte()) {
+                code += piece
+                fun at(i: Int) = code[i].toInt() and 0xFF
+                if (code.size >= 40 && code.size >= 40 + 2 * (at(21) + at(23))) {
+                    room("Code %08x went out".format(code.contentHashCode()))
+                    code = byteArrayOf()
+                }
+            }
             if (piece.size > 1 && scene == "cut" && ++pieces == 5) {
                 room("The connection breaks")
                 connected = null

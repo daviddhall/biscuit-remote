@@ -28,8 +28,8 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
         /** Called while a key is held down. Returns how long to wait before the next call. */
         fun onHold(id: String, spoken: String): Long
 
-        /** A key this TV has no code for. */
-        fun onMissing(spoken: String)
+        /** A key this TV, or its soundbar, has no code for. */
+        fun onMissing(id: String, spoken: String)
         fun onTvs()
         fun onSettings()
         fun onFix()
@@ -54,7 +54,11 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
     private val keys = Fitted()
     private val problem = FrameLayout(context)
     private var scale = 1f
-    private var showNumbers = false
+
+    /** What fills the middle: the arrows, or something in their place. */
+    private enum class Panel { ARROWS, NUMBERS, BAR }
+    private var panel = Panel.ARROWS
+    private var drawPanel = { }
     private var last = Status()
 
     /** The user closed the card about the current problem. The next press tries again, and may bring it back. */
@@ -158,7 +162,7 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     setLineSpacing(0f, 1f)
-                    maxWidth = kit.dp(190)   // leaves room for the arrow on the narrowest phone
+                    maxWidth = kit.dp(if (tv.bar == null) 190 else 142)   // leaves room for the arrow on the narrowest phone
                 }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
                 addView(kit.picture(R.drawable.key_down, look.dim), LinearLayout.LayoutParams(kit.dp(24), kit.dp(24)))
             })
@@ -167,6 +171,10 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
                 addView(status)
             })
         }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+        if (tv.bar != null) addView(kit.icon(R.drawable.ic_speaker, "Soundbar buttons", look.dim) {
+            panel = if (panel == Panel.BAR) Panel.ARROWS else Panel.BAR
+            drawPanel()
+        }, kit.dp(48), kit.dp(48))
         addView(kit.icon(R.drawable.ic_settings, "Settings", look.dim) { actions.onSettings() }, kit.dp(48), kit.dp(48))
     }
 
@@ -204,21 +212,25 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
             key("info", R.drawable.key_info, "Info"),
         )
         val numbers = numbers()
+        val bar = tv.bar?.let(::barKeys)
         val swap = face(R.drawable.key_numbers, look.text)
         val swapName = caption("Numbers")
-        fun showPanel() {
-            arrows.visibility = if (showNumbers) View.INVISIBLE else View.VISIBLE
-            below.visibility = arrows.visibility
-            numbers.visibility = if (showNumbers) View.VISIBLE else View.INVISIBLE
-            swap.setImageDrawable(kit.sized(if (showNumbers) R.drawable.key_arrows else R.drawable.key_numbers, size(26)))
-            swap.contentDescription = if (showNumbers) "Show the arrows" else "Show the numbers"
-            swapName.text = if (showNumbers) "Arrows" else "Numbers"
+        fun shown(on: Boolean) = if (on) View.VISIBLE else View.INVISIBLE
+        drawPanel = {
+            val home = panel == Panel.ARROWS
+            arrows.visibility = shown(home)
+            below.visibility = shown(home)
+            numbers.visibility = shown(panel == Panel.NUMBERS)
+            bar?.visibility = shown(panel == Panel.BAR)
+            swap.setImageDrawable(kit.sized(if (home) R.drawable.key_numbers else R.drawable.key_arrows, size(26)))
+            swap.contentDescription = if (home) "Show the numbers" else "Show the arrows"
+            swapName.text = if (home) "Numbers" else "Arrows"
         }
         kit.press(swap) {
-            showNumbers = !showNumbers
-            showPanel()
+            panel = if (panel == Panel.ARROWS) Panel.NUMBERS else Panel.ARROWS
+            drawPanel()
         }
-        showPanel()
+        drawPanel()
         addView(spread(
             key("power", R.drawable.key_power, "Power", look.hot),
             key("input", R.drawable.key_input, "Input"),
@@ -230,6 +242,7 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
             addView(arrows, FrameLayout.LayoutParams(size(PAD), size(PAD), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
             addView(below, FrameLayout.LayoutParams(MATCH_PARENT, size(KEY), Gravity.BOTTOM))
             addView(numbers, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            if (bar != null) addView(bar, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }, line(GAP, PAD + GAP + KEY))
         addView(spread(
             rocker("Volume", "volup", "Volume up", "voldown", "Volume down"),
@@ -292,6 +305,24 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
         }
     }
 
+    /** The soundbar's own keys. Its volume and mute are where they always are. */
+    private fun barKeys(bar: Bar) = kit.column().apply {
+        addView(text(if (bar.brand == "Soundbar") bar.brand else "${bar.brand} soundbar", 15, look.dim), LinearLayout.LayoutParams(MATCH_PARENT, size(30)))
+        listOf(
+            listOf("power" to "Power", "input" to "Input"),
+            listOf("mode" to "Sound mode", "bluetooth" to "Bluetooth"),
+            listOf("bassdown" to "Bass \u2013", "bassup" to "Bass +"),
+        ).forEachIndexed { r, keys ->
+            addView(kit.row().apply {
+                keys.forEachIndexed { i, (id, name) ->
+                    val spoken = "Soundbar " + when (id) { "bassdown" -> "bass down"; "bassup" -> "bass up"; else -> name.lowercase().replace("bluetooth", "Bluetooth") }
+                    addView(word(Tv.BAR + id, name, 17, spoken, color = if (id == "power") look.hot else look.text),
+                        LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { if (i > 0) marginStart = size(8) })
+                }
+            }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { if (r > 0) topMargin = size(8) })
+        }
+    }
+
     private fun rocker(name: String, upId: String, upSpoken: String, downId: String, downSpoken: String) = kit.column().apply {
         gravity = Gravity.CENTER_HORIZONTAL
         background = raised(size(33).toFloat())
@@ -337,10 +368,10 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
 
     /** Makes [view] a key. Holding a [repeats] key keeps sending it; Android ends the press if the finger slides off. */
     private fun <V : View> wire(view: V, id: String, spoken: String, repeats: Boolean): V {
-        if (id !in tv.codes) {
+        if (tv.code(id) == null) {
             view.alpha = 0.45f
-            view.contentDescription = "$spoken, not available on this TV"
-            kit.press(view) { actions.onMissing(spoken) }
+            view.contentDescription = "$spoken, not available on this ${if (tv.isBar(id)) "soundbar" else "TV"}"
+            kit.press(view) { actions.onMissing(id, spoken) }
             return view
         }
         view.contentDescription = spoken

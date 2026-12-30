@@ -404,6 +404,74 @@ def cut_off_code(j):
     j.expect("the puck is cleared before the next press", any("cleared" in r for r in j.watch.room[before:]))
 
 
+def codes(j):
+    return [r.split()[1] for r in j.watch.room if r.startswith("Code ")]
+
+
+@journey("Someone whose sound comes from a Samsung soundbar adds it, uses it, and takes it off again.")
+def add_a_soundbar(j):
+    set_up(j)
+    j.tap("Volume up")
+    j.tap("Power")
+    tv_volume, tv_power = codes(j)[-2:]
+    j.tap("Settings")
+    j.tap("Add a soundbar or receiver", "Which brand is the soundbar")
+    j.tap("Samsung", "Play something, then press this")
+    j.tap("Send Volume up", "Did the sound get louder?")
+    j.tap("No", "Now try this one")
+    j.tap("Send Volume up", "Did the sound get louder?")
+    j.tap("Yes", "Your soundbar is ready")
+    j.tap("Open the remote", "Ready")
+    j.tap("Volume up")
+    j.tap("Power")
+    volume, power = codes(j)[-2:]
+    j.expect("volume goes to the soundbar", volume != tv_volume)
+    j.expect("power still goes to the TV", power == tv_power)
+    j.tap("Soundbar buttons", "Samsung soundbar")
+    j.tap("Soundbar power")
+    j.expect("the soundbar has a power button of its own", codes(j)[-1] not in (tv_power, volume))
+    j.kill()
+    j.open()
+    j.wait("Ready", 30)
+    j.tap("Volume up")
+    j.expect("it is remembered", codes(j)[-1] == volume)
+    j.tap("Settings")
+    j.tap("Soundbar")
+    j.tap("Remove the soundbar", "Ready")
+    j.tap("Volume up")
+    j.expect("volume goes to the TV again", codes(j)[-1] == tv_volume)
+
+
+@journey("They add a soundbar while the puck is out of reach, save it without testing, and test it later.")
+def soundbar_without_the_puck(j):
+    j.room("none")
+    j.open()
+    j.tap("Get started")
+    j.tap("I don\u2019t have my puck with me")
+    j.tap("LG")
+    j.tap("Save without testing")
+    j.tap("Save", "not tested yet")
+    j.tap("Open the remote")
+    j.tap("Not now")
+    j.tap("Settings")
+    j.tap("Add a soundbar or receiver")
+    j.tap("I don\u2019t have my puck with me", "Which brand is the soundbar")
+    j.tap("Sony")
+    j.tap("Save without testing", "Your soundbar is saved, but not tested yet")
+    j.tap("Open the remote")
+    j.tap("Not now")
+    j.tap("Settings")
+    j.tap("Soundbar", "Test it now")
+    j.room("near")
+    j.tap("Test it now")
+    j.tap("Find my puck", MET, 40)
+    j.tap("Light it up", "Did the green light come on?")
+    j.tap("Yes, use this one", "Which brand is the soundbar")
+    j.tap("Sony", "Code 1 of 6")
+    j.tap("Send Volume up", "Did the sound get louder?")
+    j.tap("Yes", "Your soundbar is ready")
+
+
 def main():
     if sys.argv[3:] == ["list"]:
         return print(*JOURNEYS)

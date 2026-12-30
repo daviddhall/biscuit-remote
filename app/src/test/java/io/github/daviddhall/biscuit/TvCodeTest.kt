@@ -46,7 +46,7 @@ class TvCodeTest {
     /** Set PUCK_DUMP to a file to write every library code's timings, for comparing with another source. */
     @Test
     fun everyCodeInTheAppFitsThePuck() {
-        val text = File("src/main/assets/tv-codes.json").readText()
+        val text = listOf("tv", "audio").joinToString { File("src/main/assets/$it-codes.json").readText() }
         val codes = Regex("\"((?:raw|[A-Z][A-Za-z0-9]+):[^\"]+:[^\"]+)\"").findAll(text).map { it.groupValues[1] }.toSet()
         assertTrue("only ${codes.size}", codes.size > 1000)
         val dump = System.getenv("PUCK_DUMP")?.let { File(it).printWriter() }

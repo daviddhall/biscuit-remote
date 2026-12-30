@@ -209,19 +209,19 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
     // --- RemoteScreen.Actions ---
 
     override fun onKey(id: String, spoken: String) {
-        store.tv?.codes?.get(id)?.let { send(spoken, it) }
+        store.tv?.code(id)?.let { send(spoken, it) }
     }
 
     override fun onHold(id: String, spoken: String): Long {
-        val message = message(store.tv?.codes?.get(id) ?: return HOLD_MS, toggle)
+        val message = message(store.tv?.code(id) ?: return HOLD_MS, toggle)
         // Skip a turn while the last one is still going out, so nothing keeps running after the finger lifts.
         if (link.idle) link.send(spoken) { message }
         return maxOf(HOLD_MS, PuckMessage.millis(message) + 30)
     }
 
-    override fun onMissing(spoken: String) {
+    override fun onMissing(id: String, spoken: String) {
         toast?.cancel()
-        toast = Toast.makeText(this, "Biscuit has no \u201c$spoken\u201d code for this TV.", Toast.LENGTH_SHORT).also { it.show() }
+        toast = Toast.makeText(this, "Biscuit has no \u201c$spoken\u201d code for this ${if (store.tv?.isBar(id) == true) "soundbar" else "TV"}.", Toast.LENGTH_SHORT).also { it.show() }
     }
 
     override fun onTvs() = Pages(this).tvs()
@@ -234,7 +234,7 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
 
     private fun message(code: String, toggle: Boolean) = PuckMessage.from(TvCode.signal(code, toggle))
 
-    // --- the phone's side buttons work the TV's volume ---
+    // --- the phone's side buttons work the volume ---
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val (id, spoken) = volumeKey(keyCode) ?: return super.onKeyDown(keyCode, event)
@@ -251,12 +251,12 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent) = volumeKey(keyCode) != null || super.onKeyUp(keyCode, event)
 
-    /** Null when the button should do its normal job: another button or screen, switched off, or a TV without volume codes. */
+    /** Null when the button should do its normal job: another button or screen, switched off, or no volume codes. */
     private fun volumeKey(keyCode: Int) = when (keyCode) {
         KeyEvent.KEYCODE_VOLUME_UP -> "volup" to "Volume up"
         KeyEvent.KEYCODE_VOLUME_DOWN -> "voldown" to "Volume down"
         else -> null
-    }?.takeIf { remote?.blocked == false && store.sideButtons && store.tv?.codes?.contains(it.first) == true }
+    }?.takeIf { remote?.blocked == false && store.sideButtons && store.tv?.code(it.first) != null }
 
     // --- permission ---
 

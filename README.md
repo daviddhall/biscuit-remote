@@ -27,7 +27,8 @@ If the volume works but other buttons don't, go to Settings, "The TV isn't react
 
 - Works with 114 TV brands and seven hotel TV systems.
 - Remembers several TVs.
-- Your phone's volume buttons change the TV's volume while Biscuit is open.
+- Can send volume and mute to a soundbar or receiver instead of the TV (68 brands). This is new and nobody has tried it on a real one yet. If you do, [tell us](../../issues/new) what works.
+- Your phone's volume buttons change the volume while Biscuit is open.
 - Works without internet. There is no account and it collects nothing. The app doesn't even ask Android for internet access.
 
 ## It doesn't work with my TV

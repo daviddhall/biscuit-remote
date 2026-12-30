@@ -14,11 +14,15 @@ import android.widget.LinearLayout
  * Setting up: welcome, find the puck, pick the TV's brand, find the code that works, name the TV.
  * [replacing] is the TV being fixed, when someone looks for better codes for a TV they already have.
  * [leave] is where Back goes from the first screen.
+ * With [barFor] it sets up the soundbar or receiver of that TV instead, new or again.
  */
-class Setup(private val app: App, private val replacing: Tv? = null, private val leave: () -> Unit = app::home) {
+class Setup(private val app: App, private val replacing: Tv? = null, private val barFor: Tv? = null, private val leave: () -> Unit = app::home) {
 
     private val kit = app.kit
     private val look = kit.look
+
+    /** What is being set up, in words. */
+    private val thing = if (barFor == null) "TV" else "soundbar"
 
     private var sawPuck = false
     private var noPuck = false
@@ -129,7 +133,7 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
                 now.finding -> say(if (now.hasPuck) "Looking for another puck" else "Looking for your puck",
                     "Hold your phone near the one you want.", null, keepOld)
                 now.hasPuck && only -> say("You still have your own puck", "Biscuit stopped looking for another one.", "Look for another" to app::findPuck, keepOld)
-                now.hasPuck -> say("You have a puck", "On to the TV.", "Next" to on, "Look for another puck" to app::findPuck)
+                now.hasPuck -> say("You have a puck", "On to the $thing.", "Next" to on, "Look for another puck" to app::findPuck)
                 else -> say("Let\u2019s find your puck",
                     "Put it next to your phone. If Android asks about nearby devices, tap Allow.", "Find my puck" to app::findPuck)
             }
@@ -142,17 +146,17 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
         val list = kit.column()
         fun fill(search: String) {
             list.removeAllViews()
-            val all = app.library.brands
+            val all = if (barFor == null) app.library.brands else app.library.barBrands
             val found = all.filter { it.name.contains(search, ignoreCase = true) }
                 .sortedByDescending { it.name.startsWith(search, ignoreCase = true) }
             fun add(maker: Maker) = list.put(kit.item(maker.name) { test(maker.name, maker.families, "Home") }, 8)
             if (search.isEmpty()) {
-                list.put(kit.item("I\u2019m in a hotel", "Try this first. Hotel TVs often need special codes.", R.drawable.ic_hotel) { hotels() }, 4)
+                if (barFor == null) list.put(kit.item("I\u2019m in a hotel", "Try this first. Hotel TVs often need special codes.", R.drawable.ic_hotel) { hotels() }, 4)
                 list.put(kit.label("Popular", 14f, look.dim, true), 20)
-                POPULAR.mapNotNull { name -> all.find { it.name == name } }.forEach(::add)
+                (if (barFor == null) POPULAR else POPULAR_BARS).mapNotNull { name -> all.find { it.name == name } }.forEach(::add)
                 list.put(kit.label("All brands", 14f, look.dim, true), 20)
             }
-            val hotels = if (search.isEmpty()) emptyList() else app.library.hotels.filter { it.name.contains(search, ignoreCase = true) }
+            val hotels = if (search.isEmpty() || barFor != null) emptyList() else app.library.hotels.filter { it.name.contains(search, ignoreCase = true) }
             hotels.forEach { list.put(kit.item(it.name, icon = R.drawable.ic_hotel) { test(it.name, it.families, "Hotel") }, 8) }
             found.forEach(::add)
             list.put(kit.label(if (found.isEmpty() && hotels.isEmpty()) "No brand called \u201c$search\u201d here." else "Not in the list?", 16f, look.dim), 20)
@@ -168,8 +172,12 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
         }
         fill("")
         val back = { if (sawPuck) puck() else leave() }
-        app.show(Page(kit.page(step(2, "Your TV"), back) {
-            put(kit.label("What does it say on the front of the TV?", 17f))
+        app.show(Page(kit.page(step(2, if (barFor == null) "Your TV" else "Your soundbar"), back) {
+            if (barFor == null) put(kit.label("What does it say on the front of the TV?", 17f)) else {
+                put(kit.label("Which brand is the soundbar or receiver?", 17f, bold = true))
+                put(kit.label("Try Volume up on the remote first. Many soundbars on an HDMI cable follow the TV. If yours gets louder, you don\u2019t need this.", 16f, look.dim), 6)
+                put(kit.label("This is new: nobody has tried it on a real soundbar yet.", 16f, look.dim), 6)
+            }
             put(search, 12)
             put(list, 8)
         }, back))
@@ -183,7 +191,7 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
         put(kit.secondary("Try the most common codes") { common() }, 8)
     }, ::brands))
 
-    private fun common() = test(null, app.library.common, "Home")
+    private fun common() = test(null, if (barFor == null) app.library.common else app.library.barCommon, "Home")
 
     // --- 3: which code works ---
 
@@ -194,10 +202,11 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
     }
 
     /**
-     * One tap per try, until the TV reacts. If other buttons turn out not to work, Help offers the sets after this one.
+     * One tap per try, until the TV or soundbar reacts. If other buttons turn out not to work, Help offers the sets after this one.
      */
     private fun test(maker: String?, families: List<Family>, place: String, back: () -> Unit = ::brands) {
-        val tries = Search(families, replacing?.codes, replacing?.tested ?: true)
+        val tries = if (barFor == null) Search(families, replacing?.codes, replacing?.tested ?: true)
+            else Search(families, barFor.bar?.codes, barFor.bar?.tested ?: true, bar = true)
         val title = kit.heading("", 26f).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
@@ -241,16 +250,16 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
                 connecting -> "Sending\u2026"
                 sent -> check.question
                 pressed -> "Sending\u2026"
-                tries.number == 1 -> "Turn the TV on, then press this"
+                tries.number == 1 -> if (barFor == null) "Turn the TV on, then press this" else "Play something, then press this"
                 else -> "Now try this one"
             }
             text.text = when {
                 problem != null -> problem.help
                 connecting -> "Connecting to your puck first."
-                failed -> "That one may not have reached the TV. Please press it again."
-                sent -> if (check.button == "volup") "Look for the volume bar on the TV. Not sure? Press again." else "Not sure? Press it again."
+                failed -> "That one may not have reached the $thing. Please press it again."
+                sent -> if (barFor != null) "Not sure? Press it a few more times." else if (check.button == "volup") "Look for the volume bar on the TV. Not sure? Press again." else "Not sure? Press it again."
                 pressed -> ""
-                tries.number == 1 -> "Put the puck where it can see the TV."
+                tries.number == 1 -> "Put the puck where it can see the $thing."
                 else -> "It\u2019s normal to need a few tries."
             }
             count.text = if (tries.total == 1) "" else "Code ${tries.number} of ${tries.total}"
@@ -299,7 +308,7 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
         if (maker != null) put(kit.secondary("Try the most common codes") { common() }, 8)
         put(kit.quiet("Pick another brand") { brands() }, 4)
     }) {
-        put(kit.heading("The TV didn\u2019t react", 26f))
+        put(kit.heading("The $thing didn\u2019t react", 26f))
         put(kit.label("That\u2019s usually one of these:", 17f, look.dim), 8)
         tips(this)
     }, ::brands))
@@ -309,15 +318,16 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
         val battery = app.status.battery
 
         listOf(
-            "The TV is off" to "Turn it on with its own button first.",
-            "Something is in the way" to "The puck\u2019s light can\u2019t get through furniture or cabinet doors. Put it in view of the TV.",
+            "The $thing is off" to "Turn it on with its own button first.",
+            "Something is in the way" to "The puck\u2019s light can\u2019t get through furniture or cabinet doors. Put it in view of the $thing.",
             "It\u2019s too far away" to "Try it within 10 feet (3 meters), then move it back.",
             "The puck\u2019s battery is weak" to when {
-                battery == null -> "It may still connect, but its light can be too weak for the TV."
+                battery == null -> "It may still connect, but its light can be too weak for the $thing."
                 app.status.batteryLow -> "It\u2019s at $battery%, so change it first."
                 else -> "It\u2019s at $battery%, so that\u2019s probably not it."
             },
-            "The TV doesn\u2019t listen to infrared" to "Some Fire TV and Apple TV remotes use Bluetooth. For those, pick the brand of the TV itself.",
+            if (barFor == null) "The TV doesn\u2019t listen to infrared" to "Some Fire TV and Apple TV remotes use Bluetooth. For those, pick the brand of the TV itself."
+            else "It doesn\u2019t listen to infrared" to "Some soundbars only listen to Bluetooth or to the TV. If its own remote works from behind a pillow, it\u2019s one of those.",
         ).forEach { (title, text) ->
             put(kit.label(title, 17f, bold = true), 18)
             put(kit.label(text, 16f, look.dim), 2)
@@ -327,6 +337,12 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
     // --- 4: the name ---
 
     private fun name(family: Family, maker: String?, place: String, tested: Boolean = true) {
+        if (barFor != null) {
+            val tv = barFor.copy(bar = Bar(maker ?: family.brand ?: "Soundbar", family.codes, tested))
+            app.store.save(tv)
+            app.store.use(tv)
+            return barFinished(tv.bar!!)
+        }
         val brand = maker ?: family.brand ?: "TV"
         if (replacing != null) {
             val better = replacing.copy(brand = brand, codes = family.codes, tested = tested)
@@ -382,21 +398,33 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
                 else "Once you\u2019ve found your puck, one button shows if they\u2019re right."
             put(centred(kit.label("Its codes are a best guess. $next", 17f, look.dim)), 8)
         }
-        listOf(
+        lines(
             R.drawable.ic_volume to "Your phone\u2019s volume buttons change the TV\u2019s volume while Biscuit is open.",
             R.drawable.key_arrows to "Hold an arrow or a volume button to keep going.",
             R.drawable.ic_tv to "Tap the TV\u2019s name at the top to add another TV or switch.",
-        ).forEach { (icon, text) ->
-            put(kit.row().apply {
-                addView(kit.picture(icon, look.accent), LinearLayout.LayoutParams(kit.dp(24), kit.dp(24)).apply { marginEnd = kit.dp(14) })
-                addView(kit.label(text, 16f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            }, 16)
-        }
+        )
+    }, { app.home() }))
+
+    private fun barFinished(bar: Bar) = app.show(Page(kit.page(null, null, kit.primary("Open the remote") { app.home() }, true) {
+        addView(BiscuitView(kit), LinearLayout.LayoutParams(kit.dp(150), kit.dp(150)))
+        put(centred(kit.heading(if (bar.tested) "Your soundbar is ready" else "Your soundbar is saved, but not tested yet", 28f)))
+        if (!bar.tested) put(centred(kit.label("Its codes are a best guess. If the volume does nothing, go to Settings, then \u201cSoundbar\u201d.", 17f, look.dim)), 8)
+        lines(
+            R.drawable.ic_volume to "Volume and mute now work the soundbar. All other buttons still work the TV.",
+            R.drawable.ic_speaker to "Tap this at the top of the remote for the soundbar\u2019s own power, input and bass.",
+        )
     }, { app.home() }))
 
     // --- pieces ---
 
-    private fun step(number: Int, name: String) = if (replacing == null) "$number of 3: $name" else name
+    private fun LinearLayout.lines(vararg lines: Pair<Int, String>) = lines.forEach { (icon, text) ->
+        put(kit.row().apply {
+            addView(kit.picture(icon, look.accent), LinearLayout.LayoutParams(kit.dp(24), kit.dp(24)).apply { marginEnd = kit.dp(14) })
+            addView(kit.label(text, 16f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }, 16)
+    }
+
+    private fun step(number: Int, name: String) = if (replacing == null && barFor == null) "$number of 3: $name" else name
 
     private fun <V : android.widget.TextView> centred(view: V) = view.apply { gravity = Gravity.CENTER }
 
@@ -421,5 +449,6 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
 
     private companion object {
         val POPULAR = listOf("Samsung", "LG", "Sony", "TCL", "Hisense", "Vizio", "Roku TV", "Panasonic", "Philips")
+        val POPULAR_BARS = listOf("Samsung", "Sony", "LG", "Bose", "Vizio", "JBL", "Yamaha", "Sonos", "Denon")
     }
 }

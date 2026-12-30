@@ -1,12 +1,16 @@
 package io.github.daviddhall.biscuit
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import android.widget.Switch
+import android.widget.Toast
 
 /** Everything that isn't the remote or the setup: the list of TVs, settings and help. */
 class Pages(private val app: App) {
@@ -29,7 +33,7 @@ class Pages(private val app: App) {
     }, app::home))
 
     private fun edit(tv: Tv) {
-        val setup = Setup(app, tv) { edit(tv) }
+        val setup = Setup(app, tv, leave = { edit(tv) })
         val field = setup.field("Name").apply {
             setText(tv.name)
             setSelection(text.length)
@@ -45,8 +49,40 @@ class Pages(private val app: App) {
             put(kit.label("Name", 14f, look.dim, true))
             put(field, 6)
             put(kit.item("Buttons not working?", "Look for a better code. The name stays.") { setup.start() }, 24)
+            put(barItem(tv) { edit(tv) }, 10)
             put(kit.item("Remove this TV", color = look.hot) { remove(tv) }, 28)
         }, ::tvs))
+    }
+
+    /** Leads to the soundbar of [tv], or to adding one. */
+    private fun barItem(tv: Tv, back: () -> Unit) = tv.bar.let { bar ->
+        if (bar == null) kit.item("Add a soundbar or receiver", "The volume buttons then work that, not the TV", R.drawable.ic_speaker) { Setup(app, barFor = tv, leave = back).start() }
+        else kit.item("Soundbar", bar.brand + if (bar.tested) "" else ", not tested yet", R.drawable.ic_speaker) { bar(tv, bar, back) }
+    }
+
+    private fun bar(tv: Tv, bar: Bar, back: () -> Unit): Unit = app.show(Page(kit.page("Soundbar", back) {
+        put(kit.label("${tv.name}: ${bar.brand}", 17f, bold = true))
+        put(kit.label("Volume and mute work the soundbar. All other buttons work the TV.", 16f, look.dim), 2)
+        put(kit.item(if (bar.tested) "Buttons not working?" else "Test it now", "Look for a better code") {
+            Setup(app, barFor = tv, leave = { bar(tv, bar, back) }).start()
+        }, 24)
+        put(kit.item("Tell us if it works", "Opens GitHub in your browser. You see the message before you send it.") { report(bar) }, 10)
+        put(kit.item("Remove the soundbar", "Volume and mute go back to the TV", color = look.hot, end = null) {
+            app.store.save(tv.copy(bar = null))
+            app.home()
+        }, 28)
+    }, back))
+
+    private fun report(bar: Bar) {
+        // The start of a code is enough to find it in the library. Whole recorded ones are too long for a link.
+        val text = "Brand and model: ${bar.brand} \nWhat works: \nWhat doesn\u2019t: \n\nVolume up code: ${bar.codes["volup"]?.take(80)}"
+        val link = Uri.parse("https://github.com/daviddhall/biscuit-remote/issues/new").buildUpon()
+            .appendQueryParameter("title", "Soundbar: ${bar.brand}").appendQueryParameter("body", text).build()
+        try {
+            kit.context.startActivity(Intent(Intent.ACTION_VIEW, link))
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(kit.context, "There\u2019s no browser on this phone.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun remove(tv: Tv) = app.show(Page(kit.page("Remove this TV?", { edit(tv) }, kit.column().apply {
@@ -73,6 +109,11 @@ class Pages(private val app: App) {
             put(blink, 14)
             put(another, 8)
 
+            app.store.tv?.let { tv ->
+                put(section("Sound"), 26)
+                put(barItem(tv, ::settings), 8)
+            }
+
             put(section("Look"), 26)
             put(kit.row().apply {
                 Look.ALL.forEachIndexed { i, it ->
@@ -81,7 +122,7 @@ class Pages(private val app: App) {
             }, 8)
 
             put(section("Buttons"), 26)
-            put(toggle("Phone\u2019s volume buttons", "Change the TV\u2019s volume while Biscuit is open", app.store.sideButtons) { app.store.sideButtons = it }, 8)
+            put(toggle("Phone\u2019s volume buttons", "Change the volume while Biscuit is open", app.store.sideButtons) { app.store.sideButtons = it }, 8)
             put(toggle("Vibrate", "A small buzz on every press", app.store.buzz) { app.store.buzz = it }, 8)
             put(toggle("Keep the screen on", "Turns off after 10 minutes without a press", app.store.stayOn) {
                 app.store.stayOn = it
@@ -164,7 +205,7 @@ class Pages(private val app: App) {
     }
 
     private fun help(): Unit = app.show(Page(kit.page("The TV isn\u2019t reacting", ::settings,
-        app.store.tv?.let { tv -> kit.primary("Try other codes") { Setup(app, tv, ::help).start() } }) {
+        app.store.tv?.let { tv -> kit.primary("Try other codes") { Setup(app, tv, leave = ::help).start() } }) {
         put(kit.label("Check these first. If only some buttons work, try other codes.", 16f, look.dim))
         Setup(app).tips(this)
     }, ::settings))
@@ -175,7 +216,7 @@ class Pages(private val app: App) {
         put(kit.label("Version $version" + (app.status.firmware?.let { ", puck firmware $it" } ?: ""), 15f, look.dim).apply { gravity = Gravity.CENTER }, 4)
         put(kit.label("Biscuit Remote is an independent remote for the PUCK 2 infrared puck. It isn\u2019t made or supported by SmashToast, the company behind PUCK.", 16f), 20)
         put(kit.label("It works without internet, has no account, and collects nothing.", 16f), 12)
-        put(kit.label("TV codes: collected by the people of Flipper-IRDB. Icons: Google Material (Apache 2.0). Brand names belong to their owners and only say which TVs a code is for.", 14f, look.dim), 12)
+        put(kit.label("Codes: collected by the people of Flipper-IRDB. Icons: Google Material (Apache 2.0). Brand names belong to their owners and only say what a code is for.", 14f, look.dim), 12)
         put(kit.item("Technical log", "For finding out why something fails") { log() }, 20)
     }, ::settings))
 
