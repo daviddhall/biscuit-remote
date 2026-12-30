@@ -1,0 +1,24 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "dev.diypuck.remote"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "dev.diypuck.remote"
+        minSdk = 31
+        targetSdk = 36
+        versionCode = 10
+        versionName = "1.0"
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+dependencies { testImplementation("junit:junit:4.13.2") }

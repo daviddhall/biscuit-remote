@@ -1,0 +1,83 @@
+package dev.diypuck.remote
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Buttons and the code each one sends. [brand] is set where it isn't clear from the place it came from. */
+class Family(val codes: Map<String, String>, val brand: String?)
+
+/** A brand, or a hotel's own TV system, with every code family known for it, most common first. */
+class Maker(val name: String, val families: List<Family>)
+
+/** The TV codes that come with the app: assets/tv-codes.json, written by tools/build_codes.py. */
+class Library(val brands: List<Maker>, val hotels: List<Maker>, val common: List<Family>) {
+
+    companion object {
+        fun load(context: Context): Library =
+            read(JSONObject(context.assets.open("tv-codes.json").bufferedReader().use { it.readText() }))
+
+        fun read(json: JSONObject) = Library(
+            makers(json.getJSONArray("brands")), makers(json.getJSONArray("hotels")), families(json.getJSONArray("common")))
+
+        private fun makers(array: JSONArray) =
+            array.objects().map { Maker(it.getString("name"), families(it.getJSONArray("families"))) }
+
+        private fun families(array: JSONArray) =
+            array.objects().map { Family(it.getJSONObject("codes").toCodes(), it.optString("brand").ifEmpty { null }) }
+    }
+}
+
+/** A TV the user has set up. It keeps its own copy of the codes, so a newer library can't break a working remote. */
+data class Tv(val id: Long, val name: String, val brand: String, val codes: Map<String, String>)
+
+/** Everything the app remembers, apart from which puck it uses ([PuckLink] does that). */
+class Store(context: Context) {
+    private val prefs = context.getSharedPreferences("biscuit", Context.MODE_PRIVATE)
+
+    var tvs: List<Tv> = readTvs()
+        private set
+
+    /** The TV in use, or null before the first one is set up. */
+    val tv get() = tvs.find { it.id == prefs.getLong("tv", 0) } ?: tvs.firstOrNull()
+
+    var look by text("look", Look.ALL.first().id)
+    var buzz by flag("buzz", true)
+    var sideButtons by flag("sideButtons", true)
+    var stayOn by flag("stayOn", true)
+
+    fun use(tv: Tv) = prefs.edit().putLong("tv", tv.id).apply()
+
+    /** Adds the TV, or replaces the one with the same id. */
+    fun save(tv: Tv) {
+        tvs = if (tvs.any { it.id == tv.id }) tvs.map { if (it.id == tv.id) tv else it } else tvs + tv
+        writeTvs()
+    }
+
+    fun remove(tv: Tv) {
+        tvs = tvs.filter { it.id != tv.id }
+        writeTvs()
+    }
+
+    private fun readTvs() = JSONArray(prefs.getString("tvs", "[]")).objects().map {
+        Tv(it.getLong("id"), it.getString("name"), it.getString("brand"), it.getJSONObject("codes").toCodes())
+    }
+
+    private fun writeTvs() {
+        val array = JSONArray()
+        for (tv in tvs) array.put(JSONObject().put("id", tv.id).put("name", tv.name).put("brand", tv.brand).put("codes", JSONObject(tv.codes)))
+        prefs.edit().putString("tvs", array.toString()).apply()
+    }
+
+    private fun flag(key: String, default: Boolean) = Setting({ prefs.getBoolean(key, default) }, { prefs.edit().putBoolean(key, it).apply() })
+    private fun text(key: String, default: String) = Setting({ prefs.getString(key, default)!! }, { prefs.edit().putString(key, it).apply() })
+
+    private class Setting<T>(private val read: () -> T, private val write: (T) -> Unit) {
+        operator fun getValue(owner: Any, property: kotlin.reflect.KProperty<*>) = read()
+        operator fun setValue(owner: Any, property: kotlin.reflect.KProperty<*>, value: T) = write(value)
+    }
+}
+
+private fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
+
+private fun JSONObject.toCodes() = keys().asSequence().associateWith(::getString)
