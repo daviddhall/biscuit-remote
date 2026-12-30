@@ -4,10 +4,10 @@ plugins {
 }
 
 android {
-    namespace = "dev.diypuck.remote"
+    namespace = "io.github.daviddhall.biscuit"
     compileSdk = 36
     defaultConfig {
-        applicationId = "dev.diypuck.remote"
+        applicationId = "io.github.daviddhall.biscuit"
         minSdk = 31
         targetSdk = 36
         versionCode = 10

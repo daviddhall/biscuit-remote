@@ -16,7 +16,7 @@ import threading
 import time
 from pathlib import Path
 
-APP = "dev.diypuck.remote"
+APP = "io.github.daviddhall.biscuit"
 SERIAL = sys.argv[1]
 OUT = Path(sys.argv[2])
 assert SERIAL.startswith("emulator-"), "only on an emulator, never on someone's phone"
