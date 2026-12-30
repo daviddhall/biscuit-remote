@@ -4,6 +4,7 @@ import android.app.Activity
 import android.bluetooth.BluetoothStatusCodes
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -60,6 +61,7 @@ private class PretendRadio(private val choice: File) : Radio {
     /** Attempts since the last time it worked. */
     private val tried = mutableMapOf<String, Int>()
     private var connected: String? = null
+    private val scans = mutableListOf<Long>()
 
     private val scene get() = choice.readText().trim()
 
@@ -70,6 +72,9 @@ private class PretendRadio(private val choice: File) : Radio {
         "low" -> listOf(Puck("A", A, -60, 700, 0, battery = 9))
         "two" -> listOf(Puck("A", A, -55, 700, 0), Puck("B", B, -70, 1_500, 1))
         "neighbour" -> listOf(Puck("B, the neighbour's", B, -88, 400, 0), Puck("A", A, -55, 1_600, 0))
+        "late" -> listOf(Puck("A", A, -80, 10_500, 0))         // heard just before the search ends
+        "wrong" -> listOf(Puck("X, not a puck", X, -40, 300, 0), Puck("A", A, -55, 700, 0))
+        "cut" -> listOf(Puck("A", A, -55, 700, 0))             // the link breaks halfway through every code
         "neighbour-only" -> listOf(Puck("B, the neighbour's", B, -88, 400, 0))
         else -> emptyList()                                    // "none", "off"
     }
@@ -81,6 +86,15 @@ private class PretendRadio(private val choice: File) : Radio {
     override fun scan(address: String?, onHeard: (String, Int) -> Unit, onFailed: (Int) -> Unit): AutoCloseable? {
         if (!isOn) return null
         val token = Any()
+        // Like Android: five searches in 30 seconds, and no more.
+        val now = SystemClock.elapsedRealtime()
+        scans.removeAll { now - it > 30_000 }
+        if (scans.size >= 5) {
+            room("Android refuses to search: too often")
+            main.postDelayed({ onFailed(6) }, token, 5)
+            return AutoCloseable { main.removeCallbacksAndMessages(token) }
+        }
+        scans += now
         // A puck that is connected keeps quiet.
         fun hear(puck: Puck, wait: Long) = main.postDelayed({
             if (connected != puck.address) onHeard(puck.address, puck.signal)
@@ -101,6 +115,8 @@ private class PretendRadio(private val choice: File) : Radio {
 
     private inner class Line(override val address: String, private val events: Radio.Events) : Radio.Line {
         private val puck = pucks.find { it.address == address }
+        private var pieces = 0
+        private var cleaning = 0
 
         init {
             val misses = tried.getOrDefault(address, 0)
@@ -118,11 +134,18 @@ private class PretendRadio(private val choice: File) : Radio {
 
         override fun listServices() = true.also { later(250) { events.onServices(0) } }
 
-        override fun has(part: UUID) = true
+        override fun has(part: UUID) = address != X
 
         override fun write(part: UUID, piece: ByteArray): Int {
-            if (piece.size == 1) room("Puck ${puck?.name}'s light blinks")
+            if (piece.size == 1) room("Puck ${puck?.name}'s light comes on")
             else if (piece[0] == 0x33.toByte() && piece.getOrNull(2) == 0x33.toByte()) room("Puck ${puck?.name} sends a code to the TV")
+            else if (piece[0] == 0x33.toByte() && piece.getOrNull(2) == 0x20.toByte() && ++cleaning == 1) room("Puck ${puck?.name} is being cleared of an old code")
+            if (piece.size > 1 && scene == "cut" && ++pieces == 5) {
+                room("The connection breaks")
+                connected = null
+                later(4) { events.onClosed(8) }
+                return BluetoothStatusCodes.SUCCESS
+            }
             later(4) { events.onWritten(0) }
             return BluetoothStatusCodes.SUCCESS
         }
@@ -144,6 +167,7 @@ private class PretendRadio(private val choice: File) : Radio {
 
     private companion object {
         const val A = "A4:C1:38:00:00:0A"
+        const val X = "A4:C1:38:00:00:FF"
         const val B = "A4:C1:38:00:00:0B"
     }
 }

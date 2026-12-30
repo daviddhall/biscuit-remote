@@ -50,7 +50,8 @@ object PuckMessage {
      *
      * There is no command for this. These are the start of a tiny message, sent whole and cut short in an order that was
      * searched for with a model of how the puck collects pieces (CutOffTest has the model). The light may blip a few times;
-     * a TV can't read anything in that. A code that was nearly complete may still go out, so don't send that press again.
+     * a TV can't read anything in that. A code the TV could already make out (many send
+     * themselves twice, so half can be enough) may still go out. So this waits for the next press, and the old one isn't sent again.
      */
     val cleanUp: List<ByteArray> = run {
         val piece = byteArrayOf(0x33, 0x00, 0x20, 0x01) + ByteArray(16) { if (it % 2 == 0) 0x14 else 0x01 }

@@ -6,7 +6,8 @@ Needs the debug build installed. `list` as the journey shows their names. For ea
 every tap, how long the user waited, all words on the screen, what the pretend puck did in the room, and which puck the app has
 saved, plus a screenshot per step. steps/ has the same story in one file per step, without the checks; `split` as the journey
 makes those again from the stories already there.
-The pretend pucks are in app/src/debug: near, slow, weak, low, two, neighbour, neighbour-only, none, off.
+The pretend pucks are in app/src/debug: near, slow, weak, low, two, neighbour,
+neighbour-only, late (heard at the last moment), wrong (something that isn't a puck), cut (breaks halfway through a code), none, off.
 """
 import re
 import subprocess
@@ -210,7 +211,8 @@ def set_up(j, room="near"):
     j.room(room)
     j.open()
     j.tap("Get started")
-    j.tap("Find my puck", "Is your puck blinking?")
+    j.tap("Find my puck", "Look at your puck")
+    j.tap("Light it up", "Did the green light come on?")
     j.tap("Yes, use this one")
     j.tap("LG")
     j.tap("Send Volume up", "Did the volume change?")
@@ -219,7 +221,7 @@ def set_up(j, room="near"):
     j.tap("Open the remote", "Ready")
 
 
-MET = "Is your puck blinking?"
+MET = "Look at your puck"
 
 
 @journey("Someone with one puck and a working remote tries \u201cSwitch to another puck\u201d, gives up, closes the app and opens it again.")
@@ -240,6 +242,7 @@ def switch_between_two(j):
     j.tap("Settings")
     j.tap("Switch to another puck", MET, 40)
     j.expect("the old puck is still saved until they say yes", j.saved() == "A")
+    j.tap("Light it up", "Did the green light come on?")
     j.tap("Yes, use this one")
     j.expect("the new puck is saved", j.saved() == "B")
     j.back()
@@ -264,6 +267,7 @@ def first_time_with_a_neighbour(j):
     j.expect("no puck is taken before they ask", j.saved() is None)
     j.tap("Get started")
     j.tap("Find my puck", MET, 40)
+    j.tap("Light it up", "Did the green light come on?")
     j.tap("Yes, use this one")
     j.expect("their own puck", j.saved() == "A")
 
@@ -274,6 +278,7 @@ def only_the_neighbour(j):
     j.open()
     j.tap("Get started")
     j.tap("Find my puck", MET, 40)
+    j.tap("Light it up", "Did the green light come on?")
     j.tap("No, look for another", "No other puck found", 30)
     j.expect("nothing saved", j.saved() is None)
     j.kill()
@@ -287,6 +292,7 @@ def first_time_slow(j):
     j.open()
     j.tap("Get started")
     j.tap("Find my puck", MET, 60)
+    j.tap("Light it up", "Did the green light come on?")
     j.tap("Yes, use this one", "What does it say")
 
 
@@ -312,6 +318,7 @@ def set_up_without_the_puck(j):
     j.tap("Open the remote")
     j.room("near")
     j.tap("Find my puck", MET, 40)
+    j.tap("Light it up", "Did the green light come on?")
     j.tap("Yes, use this one", "Turn the TV on, then press this", 30)
     j.expect("the puck is saved", j.saved() == "A")
     j.tap("Send Volume up", "Did the volume change?")
@@ -332,6 +339,7 @@ def skip_the_test_again(j):
     j.tap("Open the remote")
     j.room("near")
     j.tap("Find my puck", MET, 40)
+    j.tap("Light it up", "Did the green light come on?")
     j.tap("Yes, use this one", "Turn the TV on, then press this", 30)
     j.back()
     j.wait("Ready", 30)
@@ -351,6 +359,49 @@ def puck_away_and_back(j):
     j.expect("the puck is still saved", j.saved() == "A")
     j.room("near")
     j.tap("Try again", "Ready", 40)
+
+
+@journey("First time, and the puck is only heard at the very end of the search.")
+def first_time_late(j):
+    j.room("late")
+    j.open()
+    j.tap("Get started")
+    j.tap("Find my puck", MET, 40)
+
+
+@journey("First time, with something else nearby that looks like a puck but isn't one.")
+def first_time_wrong_device(j):
+    j.room("wrong")
+    j.open()
+    j.tap("Get started")
+    j.tap("Find my puck", "wasn\u2019t a puck", 40)
+    j.tap("Look again", MET, 40)
+
+
+@journey("Two pucks, and they keep saying no and looking again, quickly.")
+def rejecting_quickly(j):
+    j.room("two")
+    j.open()
+    j.tap("Get started")
+    j.tap("Find my puck", MET, 40)
+    j.tap("Look for another one", MET, 40)
+    j.tap("Look for another one", "No other puck found", 60)
+    j.tap("Look again", MET, 60)
+
+
+@journey("The connection breaks halfway through Power. They close the app and open it again later.")
+def cut_off_code(j):
+    set_up(j)
+    j.room("cut")
+    j.tap("Power")
+    j.kill()
+    j.room("near")
+    before = len(j.watch.room)
+    j.open()
+    j.wait("Ready", 30)
+    j.expect("nothing is sent just for opening the app", not any("cleared" in r or "code" in r for r in j.watch.room[before:]))
+    j.tap("Mute")
+    j.expect("the puck is cleared before the next press", any("cleared" in r for r in j.watch.room[before:]))
 
 
 def main():

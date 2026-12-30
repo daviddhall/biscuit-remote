@@ -29,8 +29,8 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
     fun welcome() {
         app.show(Page(kit.page(null, null, centred = true, footer = kit.primary("Get started") { puck() }) {
             addView(BiscuitView(kit), LinearLayout.LayoutParams(kit.dp(190), kit.dp(190)))
-            put(centred(kit.heading("Biscuit", 38f)))
-            put(centred(kit.label("A TV remote in your phone", 18f)), 4)
+            put(centred(kit.heading("Biscuit Remote", 34f)))
+            put(centred(kit.label("Your phone, now a TV remote", 18f)), 4)
             put(kit.column().apply {
                 background = kit.shape(look.key, 20, look.edge)
                 setPadding(kit.dp(18), kit.dp(6), kit.dp(18), kit.dp(14))
@@ -69,7 +69,7 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
             val untested = app.store.tv?.takeIf { only && !it.tested }
             if (untested != null) Setup(app, untested).testNow() else if (only) leave() else brands()
         }
-        val again = kit.quiet("Blink again") { app.blink() }
+        val again = kit.quiet("Light it again") { app.blink() }
         val skip = kit.quiet("I don\u2019t have my puck with me") {
             noPuck = true
             on()
@@ -90,28 +90,39 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
             actOther = second?.second ?: { }
             other.visibility = if (second == null) View.GONE else View.VISIBLE
         }
-        var blinked = false
+        val another = kit.quiet("Look for another one") { app.rejectPuck() }
+        footer.put(another)
+        // People first need to know where to look, and only then does the light come on.
+        var lit = false
+        lateinit var draw: (Status) -> Unit
         app.show(Page(kit.page(if (only) "Your puck" else step(1, "Your puck"), away, footer, true) {
             addView(biscuit, LinearLayout.LayoutParams(kit.dp(200), kit.dp(200)))
             put(title, 12)
             put(text, 8)
-        }, away) { now ->
+        }, away) { draw(it) }.also { draw = { now ->
             val problem = now.problem?.takeIf { it != Problem.NO_PUCK }
             val met = now.finding && now.ready
             val keepOld = if (now.hasPuck && only) "Keep the puck I have" to away else null
             biscuit.searching = now.finding && now.busy
-            again.visibility = if (met) View.VISIBLE else View.GONE
+            if (!met) lit = false
+            again.visibility = if (met && lit) View.VISIBLE else View.GONE
+            another.visibility = if (met && !lit || keepOld != null && problem == Problem.WONT_CONNECT) View.VISIBLE else View.GONE
             skip.visibility = if (now.hasPuck || met) View.GONE else View.VISIBLE
             when {
                 problem == Problem.WONT_CONNECT -> say(problem.title, problem.help, problem.button to app::connect,
                     keepOld ?: ("Look for another one" to app::rejectPuck))
                 problem == Problem.NO_PERMISSION_SETTINGS || problem == Problem.BLUETOOTH_OFF -> say(problem.title, problem.help, problem.button to app::fix, keepOld)
                 problem != null && (now.finding || !now.hasPuck) -> say(problem.title, problem.help, problem.button to app::findPuck, keepOld)
+                met && !lit -> say("Look at your puck", "There\u2019s a small green light on top. Tap the button below and see if it comes on.",
+                    "Light it up" to {
+                        lit = true
+                        app.blink()
+                        draw(app.status)
+                    })
                 met -> {
                     val battery = now.battery?.let { if (now.batteryLow) " Its battery is low ($it%), so change it soon." else " Its battery is at $it%." } ?: ""
-                    say("Is your puck blinking?", "Biscuit found one and made its light blink.$battery",
+                    say("Did the green light come on?", "It\u2019s on top of the puck and stays on for a few seconds.$battery",
                         "Yes, use this one" to { app.keepPuck(); on() }, "No, look for another" to app::rejectPuck)
-                    if (!blinked) app.blink()
                 }
                 now.finding && now.state == PuckLink.State.CONNECTING ->
                     say("Found one", "Connecting to it. That can take a few tries, up to half a minute.", null, keepOld)
@@ -122,8 +133,7 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
                 else -> say("Let\u2019s find your puck",
                     "Put it next to your phone. If Android asks about nearby devices, tap Allow.", "Find my puck" to app::findPuck)
             }
-            blinked = met
-        })
+        } })
     }
 
     // --- 2: the TV ---
@@ -237,7 +247,7 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
             text.text = when {
                 problem != null -> problem.help
                 connecting -> "Connecting to your puck first."
-                failed -> "That one didn\u2019t go out. Please press it again."
+                failed -> "That one may not have reached the TV. Please press it again."
                 sent -> if (check.button == "volup") "Look for the volume bar on the TV. Not sure? Press again." else "Not sure? Press it again."
                 pressed -> ""
                 tries.number == 1 -> "Put the puck where it can see the TV."

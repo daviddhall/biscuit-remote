@@ -63,7 +63,7 @@ class Pages(private val app: App) {
         val puck = kit.label("", 17f, bold = true)
         val note = kit.label("", 15f, look.dim)
         val fix = kit.primary("") { app.fix() }
-        val blink = kit.item("Blink its light", "To see which puck you\u2019re using", end = null) { app.blink() }
+        val blink = kit.item("Light it up", "A green light on top shows which puck you\u2019re using", end = null) { app.blink() }
         val another = kit.item("Switch to another puck", "You keep this one until you\u2019ve found the other") { Setup(app, leave = ::settings).anotherPuck() }
         app.show(Page(kit.page("Settings", app::home) {
             put(section("Your puck"))
@@ -90,7 +90,7 @@ class Pages(private val app: App) {
 
             put(section("Help"), 26)
             put(kit.item("The TV isn\u2019t reacting") { help() }, 8)
-            put(kit.item("About Biscuit") { about() }, 8)
+            put(kit.item("About Biscuit Remote") { about() }, 8)
         }, app::home) { now ->
             puck.text = when {
                 now.problem != null -> now.problem.title
@@ -169,11 +169,11 @@ class Pages(private val app: App) {
         Setup(app).tips(this)
     }, ::settings))
 
-    private fun about() = app.show(Page(kit.page("About Biscuit", ::settings) {
+    private fun about() = app.show(Page(kit.page("About Biscuit Remote", ::settings) {
         addView(BiscuitView(kit), LinearLayout.LayoutParams(kit.dp(120), kit.dp(120)).apply { gravity = Gravity.CENTER_HORIZONTAL })
         val version = kit.context.packageManager.getPackageInfo(kit.context.packageName, 0).versionName
         put(kit.label("Version $version" + (app.status.firmware?.let { ", puck firmware $it" } ?: ""), 15f, look.dim).apply { gravity = Gravity.CENTER }, 4)
-        put(kit.label("Biscuit is an independent remote for the PUCK 2 infrared puck. It isn\u2019t made or supported by SmashToast, the company behind PUCK.", 16f), 20)
+        put(kit.label("Biscuit Remote is an independent remote for the PUCK 2 infrared puck. It isn\u2019t made or supported by SmashToast, the company behind PUCK.", 16f), 20)
         put(kit.label("It works without internet, has no account, and collects nothing.", 16f), 12)
         put(kit.label("TV codes: collected by the people of Flipper-IRDB. Icons: Google Material (Apache 2.0). Brand names belong to their owners and only say which TVs a code is for.", 14f, look.dim), 12)
         put(kit.item("Technical log", "For finding out why something fails") { log() }, 20)

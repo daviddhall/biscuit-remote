@@ -50,6 +50,8 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
     private var afterRefusal: (() -> Unit)? = null
     private var refused = false
     private var asking = false
+    private var askedAt = 0L
+    private var couldAskAgain = false
     private var nextRepeatAt = 0L
     /** The toggle of the last code that went out; see [TvCode.signal]. */
     private var toggle = false
@@ -152,7 +154,15 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
         page?.onBack?.invoke() ?: finish()
     }
 
-    override fun send(spoken: String, code: String, done: (Boolean) -> Unit) = withPermission(done) {
+    override fun send(spoken: String, code: String, done: (Boolean) -> Unit) {
+        val pressedAt = SystemClock.elapsedRealtime()
+        withPermission(done) {
+            // Someone may have read Android's question for a while. By then the press is too old, as it would be in PuckLink.
+            if (SystemClock.elapsedRealtime() - pressedAt > 15_000) done(false) else sendNow(spoken, code, done)
+        }
+    }
+
+    private fun sendNow(spoken: String, code: String, done: (Boolean) -> Unit) {
         // Flips only once the code is out: a TV that missed a press must not take the next one for the same press held.
         link.send(spoken, { wentOut ->
             if (wentOut) toggle = !toggle
@@ -262,6 +272,8 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
         // Asking twice at once makes Android answer "no" to the second before the first is answered.
         if (asking) return
         asking = true
+        askedAt = SystemClock.elapsedRealtime()
+        couldAskAgain = shouldShowRequestPermissionRationale(PERMISSIONS[0])
         requestPermissions(PERMISSIONS, 1)
     }
 
@@ -275,8 +287,10 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
             action?.invoke()
             return
         }
-        // After a second no, Android stops asking and only its settings can help. No results at all means it was interrupted.
-        if (grantResults.isNotEmpty()) refused = !shouldShowRequestPermissionRationale(PERMISSIONS[0])
+        // After a second no, Android stops asking (it answers at once) and only its settings can help. Going back from the question
+        // looks much the same, but then it can still be asked. No results at all means it was interrupted.
+        val atOnce = SystemClock.elapsedRealtime() - askedAt < 500
+        if (grantResults.isNotEmpty()) refused = !shouldShowRequestPermissionRationale(PERMISSIONS[0]) && (couldAskAgain || atOnce)
         otherwise?.invoke()
         onLog("No permission for nearby devices")
         onProblem(noPermission())

@@ -1,8 +1,8 @@
-# Biscuit
+# Biscuit Remote: an unofficial Android app for the PUCK 2
 
-A free Android remote for the PUCK, the little Bluetooth gadget that turns your phone into a TV remote.
+A free Android remote app for the SmashToast PUCK 2 (getpuck.com), the little gadget that takes button presses from your phone over Bluetooth and sends them to your TV as infrared (IR).
 
-The old PUCK app is gone from Google Play. If you still have the puck, Biscuit makes it work again.
+The old PUCK app is gone from Google Play. If you still have the puck, Biscuit Remote makes it work again.
 
 <img src="docs/remote.png" width="270" alt="The Biscuit remote: power, volume, arrows, channels and a row of streaming buttons">
 
@@ -19,7 +19,7 @@ There is no iPhone version. The old PUCK app for iPhone was still in the App Sto
 2. Open the file. Android asks whether your browser may install apps. Allow it, then go back and tap Install.
 3. Android may also warn that it doesn't know this app. That's because it doesn't come from Google Play.
 4. Close the old PUCK app if you have it. Only one app can use the puck at a time.
-5. Open Biscuit. It finds your puck, asks for your TV's brand, and has you test one button. If the TV doesn't react, tap No and it tries the next set of codes.
+5. Open Biscuit Remote. It finds your puck (a small green light on top shows which one), asks for your TV's brand, and has you test one button. If the TV doesn't react, tap No and it tries the next set of codes.
 
 If the volume works but other buttons don't, go to Settings, "The TV isn't reacting", "Try other codes".
 
@@ -37,11 +37,11 @@ If the volume works but other buttons don't, go to Settings, "The TV isn't react
 - the brand and model of the TV
 - which buttons work and which don't
 - your phone and its Android version
-- the technical log (Settings, About Biscuit, Technical log)
+- the technical log (Settings, About Biscuit Remote, Technical log)
 
 ## Good to know
 
-Biscuit is unofficial. It isn't made or supported by SmashToast, the company behind PUCK. Brand names belong to their owners and only say which TVs a code is for.
+Biscuit Remote is unofficial. It isn't made or supported by SmashToast, the company behind PUCK. Brand names belong to their owners and only say which TVs a code is for.
 
 It was written with a lot of help from AI (Claude), and tested on a real puck and a real TV. It comes without any warranty.
 
