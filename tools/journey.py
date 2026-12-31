@@ -80,7 +80,7 @@ class Journey:
         self.failed = []
         shell(f"am force-stop {APP}; pm clear {APP}; logcat -c")
         size = [int(n) for n in re.findall(r"\d+", shell("wm size").splitlines()[-1])]
-        self.bottom = size[1] - 140
+        self.bottom = size[1] - 100
         self.watch = Watcher()
         for right in ("BLUETOOTH_SCAN", "BLUETOOTH_CONNECT"):
             shell(f"pm grant {APP} android.permission.{right}")
@@ -413,25 +413,22 @@ def flip_through_the_codes(j):
     set_up(j)
     j.tap("Power")
     first = codes(j)[-1]
-    j.tap("Settings")
-    j.tap("The TV isn\u2019t reacting")
-    j.tap("Try other codes", "Code 1 of 4")
+    j.tap("Buttons wrong? Try other codes", "TV code 1 of 4")
     j.expect("it says which one is in use", j.sees("In use now"))
     for n in (2, 3):
-        j.tap("Next code", f"Code {n} of 4")
+        j.tap("Next code", f"TV code {n} of 4")
     j.tap("Power")
     other = codes(j)[-1]
     j.expect("the buttons send the code being tried", other != first)
-    j.back()
-    j.wait("Ready")
+    j.tap("Stop without changing anything", "Settings")
     j.tap("Power")
     j.expect("going back changes nothing", codes(j)[-1] == first)
     j.tap("Settings")
-    j.tap("The TV isn\u2019t reacting")
-    j.tap("Try other codes", "Code 1 of 4")
-    j.tap("Code before this one", "Code 4 of 4")
-    j.tap("Code before this one", "Code 3 of 4")
-    j.tap("Keep", "Ready")
+    j.tap("Some buttons don\u2019t work", "TV code 1 of 4")
+    j.tap("Code before this one", "TV code 4 of 4")
+    j.tap("Code before this one", "TV code 3 of 4")
+    j.tap("Save", "Ready")
+    j.expect("it stops offering other codes", not j.sees("Try other codes"))
     j.kill()
     j.open()
     j.wait("Ready", 30)
@@ -466,8 +463,8 @@ def add_a_soundbar(j):
     j.expect("it is remembered", codes(j)[-1] == volume)
     j.tap("Settings")
     j.tap("Soundbar", "Try other codes")
-    j.tap("Try other codes", "Code 1 of 2")
-    j.tap("Next code", "Code 2 of 2")
+    j.tap("Try other codes", "soundbar code 1 of 2")
+    j.tap("Next code", "soundbar code 2 of 2")
     j.tap("Soundbar power")
     j.back()
     j.wait("Ready")
@@ -502,8 +499,8 @@ def soundbar_without_the_puck(j):
     j.tap("Test it now")
     j.tap("Find my puck", MET, 40)
     j.tap("Light it up", "Did the green light come on?")
-    j.tap("Yes, use this one", "Which brand is the soundbar")
-    j.tap("Sony", "Code 1 of 6")
+    j.tap("Yes, use this one", "Code 1 of 6")
+    j.expect("it tests the soundbar they saved", j.sees("Sony soundbar"))
     j.tap("Send Volume up", "Did the sound get louder?")
     j.tap("Yes", "Your soundbar is ready")
 

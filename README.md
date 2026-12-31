@@ -21,7 +21,7 @@ There is no iPhone version. The old PUCK app for iPhone was still in the App Sto
 4. Close the old PUCK app if you have it. Only one app can use the puck at a time.
 5. Open Biscuit Remote. It finds your puck (a small green light on top shows which one), asks for your TV's brand, and has you test one button. If the TV doesn't react, tap No and it tries the next set of codes.
 
-If the volume works but other buttons don't, go to Settings, "The TV isn't reacting", "Try other codes". You can flip through the code sets on the remote itself and keep the best one.
+If the volume works but other buttons don't, tap "Try other codes" at the bottom of the remote. You can flip through the code sets on the remote itself and keep the best one.
 
 ## What it does
 

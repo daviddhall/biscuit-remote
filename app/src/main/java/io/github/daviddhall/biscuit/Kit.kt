@@ -152,6 +152,8 @@ class Kit(val context: Context, val look: Look, private val buzz: () -> Boolean)
     fun press(view: View, onTap: () -> Unit) {
         view.isClickable = true
         view.isFocusable = true
+        // Android's click sound would go to headphones that are also connected to the TV, and cut off the TV's sound at every press.
+        view.isSoundEffectsEnabled = false
         view.setOnClickListener {
             tap(it)
             onTap()

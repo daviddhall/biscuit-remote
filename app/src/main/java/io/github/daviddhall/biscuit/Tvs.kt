@@ -28,9 +28,14 @@ class Library(
     /** The same for its soundbar. */
     fun otherBars(tv: Tv): List<Tv> {
         val bar = tv.bar ?: return emptyList()
+        return barOrigin(bar).second.map { tv.copy(bar = bar.copy(codes = it.codes)) }.withNow(tv)
+    }
+
+    /** Where a soundbar's codes came from, like [origin]. */
+    fun barOrigin(bar: Bar): Pair<String?, List<Family>> {
         val makers = barBrands.filter { maker -> maker.families.any { it.codes == bar.codes } }
-        val families = (makers.find { it.name == bar.brand } ?: makers.firstOrNull())?.families ?: barCommon
-        return families.map { tv.copy(bar = bar.copy(codes = it.codes)) }.withNow(tv)
+        val maker = makers.find { it.name == bar.brand } ?: makers.firstOrNull()
+        return if (maker == null) null to barCommon else maker.name to maker.families
     }
 
     /** Codes from an older version of the app may not be in the library any more. */
@@ -59,6 +64,8 @@ class Library(
  */
 data class Tv(
     val id: Long, val name: String, val brand: String, val codes: Map<String, String>, val tested: Boolean = true, val bar: Bar? = null,
+    /** The user is happy with these codes, so the remote no longer offers others. */
+    val settled: Boolean = false,
 ) {
     /** What a key on the remote sends. With a soundbar, volume and mute are its own, and never the TV's by surprise. */
     fun code(key: String): String? = if (bar != null && isBar(key)) bar.codes[key.removePrefix(BAR)] else codes[key]
@@ -106,12 +113,12 @@ class Store(context: Context) {
 
     private fun readTvs() = JSONArray(prefs.getString("tvs", "[]")).objects().map {
         Tv(it.getLong("id"), it.getString("name"), it.getString("brand"), it.getJSONObject("codes").toCodes(), it.optBoolean("tested", true),
-            it.optJSONObject("bar")?.let { bar -> Bar(bar.getString("brand"), bar.getJSONObject("codes").toCodes(), bar.getBoolean("tested")) })
+            it.optJSONObject("bar")?.let { bar -> Bar(bar.getString("brand"), bar.getJSONObject("codes").toCodes(), bar.getBoolean("tested")) }, it.optBoolean("settled"))
     }
 
     private fun writeTvs() {
         val array = JSONArray()
-        for (tv in tvs) array.put(JSONObject().put("id", tv.id).put("name", tv.name).put("brand", tv.brand).put("codes", JSONObject(tv.codes)).put("tested", tv.tested)
+        for (tv in tvs) array.put(JSONObject().put("id", tv.id).put("name", tv.name).put("brand", tv.brand).put("codes", JSONObject(tv.codes)).put("tested", tv.tested).put("settled", tv.settled)
             .put("bar", tv.bar?.let { JSONObject().put("brand", it.brand).put("codes", JSONObject(it.codes)).put("tested", it.tested) }))
         prefs.edit().putString("tvs", array.toString()).apply()
     }

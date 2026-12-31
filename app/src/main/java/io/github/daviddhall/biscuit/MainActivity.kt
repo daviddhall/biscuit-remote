@@ -115,7 +115,9 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
         window.insetsController?.setSystemBarsAppearance(if (look.light) bars else 0, bars)
     }
 
-    override fun show(page: Page) {
+    override fun show(page: Page) = show(page, fade = true)
+
+    private fun show(page: Page, fade: Boolean) {
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(frame.windowToken, 0)
         // A press belongs to the screen it was made on. It must not reach the TV that is picked next.
         link.cancelWaiting()
@@ -123,31 +125,41 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
         remote = null
         frame.removeAllViews()
         frame.addView(page.view)
-        page.view.alpha = 0f
-        page.view.animate().alpha(1f).setDuration(160).start()
+        if (fade) {
+            page.view.alpha = 0f
+            page.view.animate().alpha(1f).setDuration(160).start()
+        }
         page.onStatus(status)
         listenForBack(page.onBack != null)
     }
 
     override fun home() {
         val tv = store.tv ?: return Setup(this).welcome()
-        val screen = RemoteScreen(kit, tv, this)
+        val screen = RemoteScreen(kit, tv, this, offer = !tv.settled)
         show(Page(screen.root, null, screen::flash, screen::showStatus))
         remote = screen
         shown = tv
     }
 
-    override fun tryCodes(options: List<Tv>, bar: Boolean) = tryCode(options, options.indexOf(store.tvs.find { it.id == options[0].id }).coerceAtLeast(0), bar)
+    override fun tryCodes(options: List<Tv>, bar: Boolean) = tryCode(options, options.indexOf(store.tvs.find { it.id == options[0].id }).coerceAtLeast(0), bar, null)
 
-    private fun tryCode(options: List<Tv>, at: Int, bar: Boolean) {
+    /** [before] is the remote with the code before this one. Only its buttons should seem to change, so nothing fades and the same panel stays open. */
+    private fun tryCode(options: List<Tv>, at: Int, bar: Boolean, before: RemoteScreen?) {
         val tv = options[at]
-        val screen = RemoteScreen(kit, tv, this, RemoteScreen.Trying(at, options.size, tv in store.tvs, bar, { tryCode(options, it, bar) }) {
-            val kept = if (bar) tv.copy(bar = tv.bar?.copy(tested = true)) else tv.copy(tested = true)
+        val inUse = options.indexOfFirst { it in store.tvs }
+        fun stop() {
+            home()
+            say(if (inUse < 0) "Nothing changed." else "Nothing changed. You\u2019re still on code ${inUse + 1}.")
+        }
+        val trying = RemoteScreen.Trying(at, options.size, at == inUse, bar, before?.panel, { tryCode(options, it, bar, remote) }, ::stop) {
+            val kept = if (bar) tv.copy(bar = tv.bar?.copy(tested = true)) else tv.copy(tested = true, settled = true)
             store.save(kept)
             store.use(kept)
             home()
-        })
-        show(Page(screen.root, ::home, screen::flash, screen::showStatus))
+            say("Saved. ${if (bar) "Your soundbar" else tv.name} now uses code ${at + 1}.")
+        }
+        val screen = RemoteScreen(kit, tv, this, trying)
+        show(Page(screen.root, ::stop, screen::flash, screen::showStatus), fade = before == null)
         remote = screen
         shown = tv
     }
@@ -238,8 +250,22 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
     }
 
     override fun onMissing(id: String, spoken: String) {
+        say("Biscuit has no \u201c$spoken\u201d code for this ${if (shown?.isBar(id) == true) "soundbar" else "TV"}${if (page?.onBack == null) "" else " in this code"}.")
+    }
+
+    private fun say(words: String) {
         toast?.cancel()
-        toast = Toast.makeText(this, "Biscuit has no \u201c$spoken\u201d code for this ${if (shown?.isBar(id) == true) "soundbar" else "TV"}.", Toast.LENGTH_SHORT).also { it.show() }
+        toast = Toast.makeText(this, words, Toast.LENGTH_SHORT).also { it.show() }
+    }
+
+    override fun onTryCodes() {
+        store.tv?.let { Pages(this).others(it, ::home) }
+    }
+
+    override fun onSettled() {
+        store.tv?.let { store.save(it.copy(settled = true)) }
+        home()
+        say("OK. Other codes are in Settings if you need them.")
     }
 
     override fun onTvs() = Pages(this).tvs()

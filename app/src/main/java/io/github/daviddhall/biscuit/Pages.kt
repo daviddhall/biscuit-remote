@@ -48,7 +48,7 @@ class Pages(private val app: App) {
         app.show(Page(kit.page("Change this TV", ::tvs, save) {
             put(kit.label("Name", 14f, look.dim, true))
             put(field, 6)
-            put(kit.item("Try other codes", "On the remote itself, with all its buttons") { others(tv, setup) }, 24)
+            put(kit.item("Try other codes", "On the remote itself, with all its buttons") { others(tv) { edit(tv) } }, 24)
             put(kit.item("Pick another brand", "The name stays") { setup.start() }, 10)
             put(barItem(tv) { edit(tv) }, 10)
             put(kit.item("Remove this TV", color = look.hot) { remove(tv) }, 28)
@@ -56,7 +56,8 @@ class Pages(private val app: App) {
     }
 
     /** Flips through the codes on the remote. With only one set for this TV, what's left is another brand. */
-    private fun others(tv: Tv, setup: Setup) = app.library.others(tv).let { if (it.size > 1 && tv.tested) app.tryCodes(it, false) else setup.start() }
+    fun others(tv: Tv, back: () -> Unit) =
+        app.library.others(tv).let { if (it.size > 1 && tv.tested) app.tryCodes(it, false) else Setup(app, tv, leave = back).start() }
 
     /** Leads to the soundbar of [tv], or to adding one. */
     private fun barItem(tv: Tv, back: () -> Unit) = tv.bar.let { bar ->
@@ -66,11 +67,12 @@ class Pages(private val app: App) {
 
     private fun bar(tv: Tv, bar: Bar, back: () -> Unit): Unit = app.show(Page(kit.page("Soundbar", back) {
         put(kit.label("${tv.name}: ${bar.brand}", 17f, bold = true))
-        put(kit.label("Volume and mute work the soundbar. All other buttons work the TV.", 16f, look.dim), 2)
+        put(kit.label((if (bar.tested) "" else "Not tested yet. ") + "Volume and mute go to the soundbar. All other buttons go to the TV.", 16f, look.dim), 2)
         val setup = Setup(app, barFor = tv, leave = { bar(tv, bar, back) })
         val others = app.library.otherBars(tv)
         if (bar.tested && others.size > 1) put(kit.item("Try other codes", "On the remote itself, with all its buttons") { app.tryCodes(others, true) }, 24)
-        put(kit.item(if (bar.tested) "Pick another brand" else "Test it now", if (bar.tested) null else "One button shows if its codes are right") { setup.start() }, 10)
+        if (!bar.tested) put(kit.item("Test it now", "One button shows if its codes are right") { setup.start() }, 24)
+        put(kit.item("Pick another brand") { setup.startOver() }, 10)
         put(kit.item("Tell us if it works", "Opens GitHub in your browser. You see the message before you send it.") { report(bar) }, 10)
         put(kit.item("Remove the soundbar", "Volume and mute go back to the TV", color = look.hot, end = null) {
             app.store.save(tv.copy(bar = null))
@@ -115,7 +117,8 @@ class Pages(private val app: App) {
             put(another, 8)
 
             app.store.tv?.let { tv ->
-                put(section("Sound"), 26)
+                put(section("Your TV"), 26)
+                put(kit.item("Some buttons don\u2019t work", "Try other codes for ${tv.name}", R.drawable.ic_tv) { others(tv, ::settings) }, 8)
                 put(barItem(tv, ::settings), 8)
             }
 
@@ -210,7 +213,7 @@ class Pages(private val app: App) {
     }
 
     private fun help(): Unit = app.show(Page(kit.page("The TV isn\u2019t reacting", ::settings,
-        app.store.tv?.let { tv -> kit.primary("Try other codes") { others(tv, Setup(app, tv, leave = ::help)) } }) {
+        app.store.tv?.let { tv -> kit.primary("Try other codes") { others(tv, ::help) } }) {
         put(kit.label("Check these first. If only some buttons work, try other codes.", 16f, look.dim))
         Setup(app).tips(this)
     }, ::settings))

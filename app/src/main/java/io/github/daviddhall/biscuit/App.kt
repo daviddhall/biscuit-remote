@@ -71,7 +71,7 @@ enum class Problem(val title: String, val help: String, val button: String) {
     NO_PERMISSION_SETTINGS("Biscuit needs permission",
         "Tap the button, then Permissions, then Nearby devices, then Allow.", "Open settings"),
     BLUETOOTH_OFF("Bluetooth is off", "Your phone talks to the puck over Bluetooth.", "Turn on Bluetooth"),
-    NO_PUCK("No puck yet", "Biscuit needs your puck to reach the TV.", "Find my puck"),
+    NO_PUCK("No puck yet", "Biscuit needs your puck to send button presses.", "Find my puck"),
     NOT_FOUND("Can\u2019t find a puck",
         "Is it in the same room, with a good battery? If the old PUCK app is open, close it: a puck that\u2019s in use keeps silent.",
         "Look again"),

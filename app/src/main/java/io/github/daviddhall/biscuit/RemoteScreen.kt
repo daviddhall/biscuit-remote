@@ -20,10 +20,10 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 /** The remote itself. It only draws and reports taps; [Actions] decides what they do. */
-class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions: Actions, private val trying: Trying? = null) {
+class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions: Actions, private val trying: Trying? = null, private val offer: Boolean = false) {
 
     /** Trying code set [at] of [count] with all the buttons, before keeping one. */
-    class Trying(val at: Int, val count: Int, val now: Boolean, val bar: Boolean, val go: (Int) -> Unit, val keep: () -> Unit)
+    class Trying(val at: Int, val count: Int, val now: Boolean, val bar: Boolean, val panel: Panel?, val go: (Int) -> Unit, val stop: () -> Unit, val keep: () -> Unit)
 
     interface Actions {
         fun onKey(id: String, spoken: String)
@@ -37,11 +37,17 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
         fun onSettings()
         fun onFix()
         fun onAnotherPuck()
+        fun onTryCodes()
+
+        /** The user doesn't need other codes. */
+        fun onSettled()
     }
 
     private val context = kit.context
     private val look = kit.look
     private val streaming = STREAMING.filter { it.first in tv.codes }.take(4)
+    /** While codes are tried this row keeps its place even when it's empty, so the other keys stay where they are. */
+    private val streamingRow = streaming.isNotEmpty() || trying != null
     private val beam = View(context)
     private val dot = View(context)
     private val status = kit.label("", 14f, look.dim).apply {
@@ -59,8 +65,9 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
     private var scale = 1f
 
     /** What fills the middle: the arrows, or something in their place. */
-    private enum class Panel { ARROWS, NUMBERS, BAR }
-    private var panel = if (trying?.bar == true) Panel.BAR else Panel.ARROWS
+    enum class Panel { ARROWS, NUMBERS, BAR }
+    var panel = trying?.panel ?: if (trying?.bar == true) Panel.BAR else Panel.ARROWS
+        private set
     private var drawPanel = { }
     private var last = Status()
 
@@ -71,6 +78,7 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
     val blocked get() = last.problem != null && !cardClosed
 
     init {
+        if (trying != null) status.setTextColor(look.onAccent)
         // An endless animation keeps running, and keeps the whole screen in memory, unless it is stopped.
         dot.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) = Unit
@@ -89,7 +97,7 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
             now.state == PuckLink.State.SCANNING -> if (now.waiting == null) "Looking for your puck" else "Searching$next"
             now.state == PuckLink.State.CONNECTING -> "Connecting$next"
             now.ready && now.batteryLow -> "Ready. Puck battery is low: ${now.battery}%"
-            now.ready -> "Ready"
+            now.ready -> if (trying?.now == true) "In use now" else "Ready"
             else -> "Press any button to connect"
         }
         dot.background = oval(if (now.problem != null) look.hot else if (now.ready) look.good else if (now.busy) look.accent else look.dim)
@@ -142,12 +150,12 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
         problem.isClickable = true
         return FrameLayout(context).apply {
             addView(kit.column().apply {
-                addView(header(), LinearLayout.LayoutParams(MATCH_PARENT, kit.dp(HEADER)))
-                trying?.let { put(strip(it)) }
+                if (trying == null) addView(header(), LinearLayout.LayoutParams(MATCH_PARENT, kit.dp(HEADER))) else put(tryingCard(trying))
                 addView(FrameLayout(context).apply {
                     addView(keys, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
                     addView(problem, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
                 }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+                if (offer) addView(offerLine(), LinearLayout.LayoutParams(MATCH_PARENT, kit.dp(48)))
             })
             addView(beam, FrameLayout.LayoutParams(MATCH_PARENT, kit.dp(4), Gravity.TOP))
         }
@@ -182,16 +190,43 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
         addView(kit.icon(R.drawable.ic_settings, "Settings", look.dim) { actions.onSettings() }, kit.dp(48), kit.dp(48))
     }
 
-    private fun strip(it: Trying) = kit.row().apply {
-        setPadding(kit.dp(8), kit.dp(2), kit.dp(20), kit.dp(6))
-        // Round and round, so nobody gets stuck at the end.
-        addView(kit.icon(R.drawable.key_left, "Code before this one", look.text) { it.go((it.at + it.count - 1) % it.count) }, kit.dp(48), kit.dp(48))
-        addView(kit.column().apply {
-            addView(kit.label("Code ${it.at + 1} of ${it.count}", 16f, bold = true).apply { gravity = Gravity.CENTER; maxLines = 1 }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(kit.label(if (it.now) "In use now" else "Trying it", 13f, look.dim).apply { gravity = Gravity.CENTER; maxLines = 1 }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        addView(kit.icon(R.drawable.key_right, "Next code", look.text) { it.go((it.at + 1) % it.count) }, kit.dp(48), kit.dp(48))
-        addView(kit.primary("Keep") { it.keep() }.apply { minHeight = kit.dp(48) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = kit.dp(6) })
+    /** Takes the place of the header, in the look's strongest colour, so nobody takes this for the normal remote. */
+    private fun tryingCard(it: Trying) = kit.column().apply {
+        fun words(text: String, size: Float, bold: Boolean = false) = kit.label(text, size, look.onAccent, bold)
+        background = kit.shape(look.accent, 22)
+        setPadding(kit.dp(14), kit.dp(6), kit.dp(6), kit.dp(8))
+        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        put(kit.row().apply {
+            addView(kit.column().apply {
+                addView(words("Trying ${if (it.bar) "soundbar" else "TV"} code ${it.at + 1} of ${it.count}", 17f, true).apply { isAccessibilityHeading = true })
+                addView(words("Do the buttons work?", 14f))
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(kit.icon(R.drawable.ic_close, "Stop without changing anything", look.onAccent) { it.stop() }, kit.dp(48), kit.dp(48))
+        })
+        put(kit.row().apply {
+            // Round and round, so nobody gets stuck at the end.
+            addView(kit.icon(R.drawable.key_left, "Code before this one", look.onAccent) { it.go((it.at + it.count - 1) % it.count) }, kit.dp(48), kit.dp(48))
+            addView(kit.row().apply {
+                gravity = Gravity.CENTER
+                addView(dot, LinearLayout.LayoutParams(kit.dp(8), kit.dp(8)).apply { marginEnd = kit.dp(6) })
+                addView(status)
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(kit.icon(R.drawable.key_right, "Next code", look.onAccent) { it.go((it.at + 1) % it.count) }, kit.dp(48), kit.dp(48))
+            addView(kit.secondary("Save") { it.keep() }.apply { minHeight = kit.dp(48) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = kit.dp(4); marginEnd = kit.dp(8) })
+        }, 2)
+    }.let { card -> FrameLayout(context).apply { setPadding(kit.dp(10), kit.dp(4), kit.dp(10), kit.dp(6)); addView(card) } }
+
+    /** Until the user says the buttons are fine. */
+    private fun offerLine() = kit.row().apply {
+        setPadding(kit.dp(12), 0, kit.dp(8), 0)
+        addView(kit.quiet("Buttons wrong? Try other codes") { actions.onTryCodes() }.apply {
+            minHeight = kit.dp(48)
+            textSize = 14f
+            maxLines = 2
+            setTextColor(look.accent)
+            setPadding(kit.dp(4), 0, kit.dp(4), 0)
+        }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+        addView(kit.icon(R.drawable.ic_close, "The buttons are fine, hide this", look.dim) { actions.onSettled() }, kit.dp(48), kit.dp(48))
     }
 
     /** Sizes the keys to the space there is, whatever the phone's display size. Only a very low window has to scroll. */
@@ -205,7 +240,7 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val density = resources.displayMetrics.density
             val fit = fitScale(MeasureSpec.getSize(widthMeasureSpec) / density, MeasureSpec.getSize(heightMeasureSpec) / density,
-                streaming.isNotEmpty())
+                streamingRow)
             if (fit != scale || !built) {
                 built = true
                 scale = fit
@@ -231,6 +266,8 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
         val bar = tv.bar?.let(::barKeys)
         val swap = face(R.drawable.key_numbers, look.text)
         val swapName = caption("Numbers")
+        val powerName = caption("Power")
+        val inputName = caption("Input")
         fun shown(on: Boolean) = if (on) View.VISIBLE else View.INVISIBLE
         drawPanel = {
             val home = panel == Panel.ARROWS
@@ -241,6 +278,9 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
             swap.setImageDrawable(kit.sized(if (home) R.drawable.key_numbers else R.drawable.key_arrows, size(26)))
             swap.contentDescription = if (home) "Show the numbers" else "Show the arrows"
             swapName.text = if (home) "Numbers" else "Arrows"
+            // With the soundbar's own Power and Input below them, these need to say whose they are.
+            powerName.text = if (panel == Panel.BAR) "TV power" else "Power"
+            inputName.text = if (panel == Panel.BAR) "TV input" else "Input"
         }
         kit.press(swap) {
             panel = if (panel == Panel.ARROWS) Panel.NUMBERS else Panel.ARROWS
@@ -248,8 +288,8 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
         }
         drawPanel()
         addView(spread(
-            key("power", R.drawable.key_power, "Power", look.hot),
-            key("input", R.drawable.key_input, "Input"),
+            withCaption(wire(face(R.drawable.key_power, look.hot), "power", "Power", false), powerName),
+            withCaption(wire(face(R.drawable.key_input, look.text), "input", "Input", false), inputName),
             key("guide", R.drawable.key_guide, "Guide"),
             withCaption(swap, swapName),
         ), line(TOP, KEY))
@@ -270,7 +310,7 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
             },
             rocker("Channel", "chup", "Channel up", "chdown", "Channel down"),
         ), line(GAP, ROCKER))
-        if (streaming.isNotEmpty()) addView(kit.row().apply {
+        if (streamingRow) addView(kit.row().apply {
             streaming.forEachIndexed { i, (id, name) ->
                 addView(word(id, name, 13), LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { if (i > 0) marginStart = size(8) })
             }
@@ -352,8 +392,8 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
         layoutParams = LinearLayout.LayoutParams(size(68), size(ROCKER))
     }
 
-    private fun key(id: String, image: Int, name: String, color: Int = look.text, spoken: String = name) =
-        withCaption(wire(face(image, color), id, spoken, false), caption(name))
+    private fun key(id: String, image: Int, name: String, spoken: String = name) =
+        withCaption(wire(face(image, look.text), id, spoken, false), caption(name))
 
     private fun withCaption(view: View, caption: View) = kit.column().apply {
         gravity = Gravity.CENTER_HORIZONTAL
@@ -386,7 +426,7 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
     private fun <V : View> wire(view: V, id: String, spoken: String, repeats: Boolean): V {
         if (tv.code(id) == null) {
             view.alpha = 0.45f
-            view.contentDescription = "$spoken, not available on this ${if (tv.isBar(id)) "soundbar" else "TV"}"
+            view.contentDescription = "$spoken, not in this code"
             kit.press(view) { actions.onMissing(id, spoken) }
             return view
         }

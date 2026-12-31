@@ -28,7 +28,23 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
     private var noPuck = false
 
     /** Skips finding the puck when there already is one. */
-    fun start() = if (app.status.hasPuck) brands() else puck()
+    fun start() = if (app.status.hasPuck) afterPuck() else puck()
+
+    /** For another brand, also when the soundbar still has to be tested. */
+    fun startOver() {
+        again = true
+        start()
+    }
+
+    private var again = false
+
+    /** A soundbar that was saved without testing only needs its test. */
+    private fun afterPuck() {
+        val bar = barFor?.bar
+        if (bar == null || bar.tested || again) return brands()
+        val (maker, families) = app.library.barOrigin(bar)
+        test(maker, families, "Home", leave)
+    }
 
     fun welcome() {
         app.show(Page(kit.page(null, null, centred = true, footer = kit.primary("Get started") { puck() }) {
@@ -71,7 +87,7 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
         val on = {
             app.stopFinding()
             val untested = app.store.tv?.takeIf { only && !it.tested }
-            if (untested != null) Setup(app, untested).testNow() else if (only) leave() else brands()
+            if (untested != null) Setup(app, untested).testNow() else if (only) leave() else afterPuck()
         }
         val again = kit.quiet("Light it again") { app.blink() }
         val skip = kit.quiet("I don\u2019t have my puck with me") {
@@ -134,8 +150,8 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
                     "Hold your phone near the one you want.", null, keepOld)
                 now.hasPuck && only -> say("You still have your own puck", "Biscuit stopped looking for another one.", "Look for another" to app::findPuck, keepOld)
                 now.hasPuck -> say("You have a puck", "On to the $thing.", "Next" to on, "Look for another puck" to app::findPuck)
-                else -> say("Let\u2019s find your puck",
-                    "Put it next to your phone. If Android asks about nearby devices, tap Allow.", "Find my puck" to app::findPuck)
+                else -> say(if (barFor == null) "Let\u2019s find your puck" else "First, your puck",
+                    (if (barFor == null) "" else "It sends the buttons to your soundbar too. ") + "Put it next to your phone. If Android asks about nearby devices, tap Allow.", "Find my puck" to app::findPuck)
             }
         } })
     }
@@ -175,7 +191,7 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
         app.show(Page(kit.page(step(2, if (barFor == null) "Your TV" else "Your soundbar"), back) {
             if (barFor == null) put(kit.label("What does it say on the front of the TV?", 17f)) else {
                 put(kit.label("Which brand is the soundbar or receiver?", 17f, bold = true))
-                put(kit.label("Try Volume up on the remote first. Many soundbars on an HDMI cable follow the TV. If yours gets louder, you don\u2019t need this.", 16f, look.dim), 6)
+                if (barFor.bar == null && !noPuck) put(kit.label("Try Volume up on the remote first. Many soundbars on an HDMI cable follow the TV. If yours gets louder, you don\u2019t need this.", 16f, look.dim), 6)
                 put(kit.label("This is new: nobody has tried it on a real soundbar yet.", 16f, look.dim), 6)
             }
             put(search, 12)
@@ -291,7 +307,7 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
         }
         kit.press(yes) { name(tries.family, maker, place) }
         kit.press(no) { if (tries.next()) next() else nothingWorked(maker, families, place) }
-        app.show(Page(kit.page(step(3, maker ?: "Common codes"), back, footer, true) {
+        app.show(Page(kit.page(step(3, if (barFor == null) maker ?: "Common codes" else maker?.let { "$it soundbar" } ?: "Soundbar codes"), back, footer, true) {
             put(title)
             put(text, 8)
             addView(send, LinearLayout.LayoutParams(kit.dp(160), kit.dp(160)).apply { topMargin = kit.dp(24) })
@@ -345,7 +361,7 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
         }
         val brand = maker ?: family.brand ?: "TV"
         if (replacing != null) {
-            val better = replacing.copy(brand = brand, codes = family.codes, tested = tested)
+            val better = replacing.copy(brand = brand, codes = family.codes, tested = tested, settled = false)
             app.store.save(better)
             app.store.use(better)
             return app.home()
@@ -400,7 +416,7 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
         }
         lines(
             R.drawable.ic_volume to "Your phone\u2019s volume buttons change the TV\u2019s volume while Biscuit is open.",
-            R.drawable.ic_settings to "Do some buttons do nothing? Another code may fit better: Settings, \u201cThe TV isn\u2019t reacting\u201d.",
+            R.drawable.ic_settings to "Do some buttons do nothing? Tap \u201cTry other codes\u201d at the bottom of the remote.",
             R.drawable.ic_tv to "Tap the TV\u2019s name at the top to add another TV or switch.",
         )
     }, { app.home() }))
@@ -410,8 +426,9 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
         put(centred(kit.heading(if (bar.tested) "Your soundbar is ready" else "Your soundbar is saved, but not tested yet", 28f)))
         if (!bar.tested) put(centred(kit.label("Its codes are a best guess. If the volume does nothing, go to Settings, then \u201cSoundbar\u201d.", 17f, look.dim)), 8)
         lines(
-            R.drawable.ic_volume to "Volume and mute now work the soundbar. All other buttons still work the TV.",
+            R.drawable.ic_volume to "Volume and mute now go to the soundbar. All other buttons still go to the TV.",
             R.drawable.ic_speaker to "Tap this at the top of the remote for the soundbar\u2019s own power, input and bass.",
+            R.drawable.ic_settings to "Do some buttons do nothing? Another code may fit better: Settings, \u201cSoundbar\u201d.",
         )
     }, { app.home() }))
 
