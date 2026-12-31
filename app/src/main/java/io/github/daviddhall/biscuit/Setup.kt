@@ -400,7 +400,7 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
         }
         lines(
             R.drawable.ic_volume to "Your phone\u2019s volume buttons change the TV\u2019s volume while Biscuit is open.",
-            R.drawable.key_arrows to "Hold an arrow or a volume button to keep going.",
+            R.drawable.ic_settings to "Do some buttons do nothing? Another code may fit better: Settings, \u201cThe TV isn\u2019t reacting\u201d.",
             R.drawable.ic_tv to "Tap the TV\u2019s name at the top to add another TV or switch.",
         )
     }, { app.home() }))

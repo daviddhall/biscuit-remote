@@ -159,6 +159,16 @@ def code(d):
     return f"raw:{round(int(d.get('frequency', 38000)) / 1000)}:{' '.join(map(str, t))}"
 
 
+def samsung36(c):
+    """Samsung soundbars. The recordings differ in how often the code repeats, and once can be too little, so the app sends it itself."""
+    if not c or not c.startswith("raw"):
+        return c
+    gaps = [int(x) for x in c.split(":")[2].split()][1::2]
+    seen = "".join("S" if g > 3000 else "1" if g > 1000 else "0" for g in gaps)
+    m = re.match(r"S([01]{16})S([01]{20})", seen)
+    return f"Samsung36:{int(m[1][::-1], 2):X}:{int(m[2][::-1], 2):X}" if m else c
+
+
 def read(path, button_of):
     """One remote: button -> code."""
     best = {}
@@ -173,7 +183,7 @@ def read(path, button_of):
         if not found:
             continue
         button, rank = found
-        c = code(d)
+        c = samsung36(code(d))
         if c and (button not in best or rank < best[button][0]):
             best[button] = (rank, c)
     return {b: c for b, (_, c) in best.items()}

@@ -20,7 +20,10 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 /** The remote itself. It only draws and reports taps; [Actions] decides what they do. */
-class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions: Actions) {
+class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions: Actions, private val trying: Trying? = null) {
+
+    /** Trying code set [at] of [count] with all the buttons, before keeping one. */
+    class Trying(val at: Int, val count: Int, val now: Boolean, val bar: Boolean, val go: (Int) -> Unit, val keep: () -> Unit)
 
     interface Actions {
         fun onKey(id: String, spoken: String)
@@ -57,7 +60,7 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
 
     /** What fills the middle: the arrows, or something in their place. */
     private enum class Panel { ARROWS, NUMBERS, BAR }
-    private var panel = Panel.ARROWS
+    private var panel = if (trying?.bar == true) Panel.BAR else Panel.ARROWS
     private var drawPanel = { }
     private var last = Status()
 
@@ -140,6 +143,7 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
         return FrameLayout(context).apply {
             addView(kit.column().apply {
                 addView(header(), LinearLayout.LayoutParams(MATCH_PARENT, kit.dp(HEADER)))
+                trying?.let { put(strip(it)) }
                 addView(FrameLayout(context).apply {
                     addView(keys, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
                     addView(problem, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -176,6 +180,18 @@ class RemoteScreen(private val kit: Kit, private val tv: Tv, private val actions
             drawPanel()
         }, kit.dp(48), kit.dp(48))
         addView(kit.icon(R.drawable.ic_settings, "Settings", look.dim) { actions.onSettings() }, kit.dp(48), kit.dp(48))
+    }
+
+    private fun strip(it: Trying) = kit.row().apply {
+        setPadding(kit.dp(8), kit.dp(2), kit.dp(20), kit.dp(6))
+        // Round and round, so nobody gets stuck at the end.
+        addView(kit.icon(R.drawable.key_left, "Code before this one", look.text) { it.go((it.at + it.count - 1) % it.count) }, kit.dp(48), kit.dp(48))
+        addView(kit.column().apply {
+            addView(kit.label("Code ${it.at + 1} of ${it.count}", 16f, bold = true).apply { gravity = Gravity.CENTER; maxLines = 1 }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(kit.label(if (it.now) "In use now" else "Trying it", 13f, look.dim).apply { gravity = Gravity.CENTER; maxLines = 1 }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(kit.icon(R.drawable.key_right, "Next code", look.text) { it.go((it.at + 1) % it.count) }, kit.dp(48), kit.dp(48))
+        addView(kit.primary("Keep") { it.keep() }.apply { minHeight = kit.dp(48) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = kit.dp(6) })
     }
 
     /** Sizes the keys to the space there is, whatever the phone's display size. Only a very low window has to scroll. */

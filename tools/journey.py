@@ -345,7 +345,7 @@ def skip_the_test_again(j):
     j.wait("Ready", 30)
     j.tap("Settings")
     j.tap("The TV isn\u2019t reacting")
-    j.tap("Try other codes")
+    j.tap("Try other codes", "What does it say")
     j.tap("LG", "Code 1 of 4")
 
 
@@ -408,6 +408,37 @@ def codes(j):
     return [r.split()[1] for r in j.watch.room if r.startswith("Code ")]
 
 
+@journey("Volume works but some buttons don't, so they flip through the other codes on the remote, go back once, and then keep one.")
+def flip_through_the_codes(j):
+    set_up(j)
+    j.tap("Power")
+    first = codes(j)[-1]
+    j.tap("Settings")
+    j.tap("The TV isn\u2019t reacting")
+    j.tap("Try other codes", "Code 1 of 4")
+    j.expect("it says which one is in use", j.sees("In use now"))
+    for n in (2, 3):
+        j.tap("Next code", f"Code {n} of 4")
+    j.tap("Power")
+    other = codes(j)[-1]
+    j.expect("the buttons send the code being tried", other != first)
+    j.back()
+    j.wait("Ready")
+    j.tap("Power")
+    j.expect("going back changes nothing", codes(j)[-1] == first)
+    j.tap("Settings")
+    j.tap("The TV isn\u2019t reacting")
+    j.tap("Try other codes", "Code 1 of 4")
+    j.tap("Code before this one", "Code 4 of 4")
+    j.tap("Code before this one", "Code 3 of 4")
+    j.tap("Keep", "Ready")
+    j.kill()
+    j.open()
+    j.wait("Ready", 30)
+    j.tap("Power")
+    j.expect("the kept one is remembered", codes(j)[-1] == other)
+
+
 @journey("Someone whose sound comes from a Samsung soundbar adds it, uses it, and takes it off again.")
 def add_a_soundbar(j):
     set_up(j)
@@ -417,8 +448,6 @@ def add_a_soundbar(j):
     j.tap("Settings")
     j.tap("Add a soundbar or receiver", "Which brand is the soundbar")
     j.tap("Samsung", "Play something, then press this")
-    j.tap("Send Volume up", "Did the sound get louder?")
-    j.tap("No", "Now try this one")
     j.tap("Send Volume up", "Did the sound get louder?")
     j.tap("Yes", "Your soundbar is ready")
     j.tap("Open the remote", "Ready")
@@ -436,7 +465,14 @@ def add_a_soundbar(j):
     j.tap("Volume up")
     j.expect("it is remembered", codes(j)[-1] == volume)
     j.tap("Settings")
-    j.tap("Soundbar")
+    j.tap("Soundbar", "Try other codes")
+    j.tap("Try other codes", "Code 1 of 2")
+    j.tap("Next code", "Code 2 of 2")
+    j.tap("Soundbar power")
+    j.back()
+    j.wait("Ready")
+    j.tap("Settings")
+    j.tap("Soundbar", "Try other codes")
     j.tap("Remove the soundbar", "Ready")
     j.tap("Volume up")
     j.expect("volume goes to the TV again", codes(j)[-1] == tv_volume)

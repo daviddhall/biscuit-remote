@@ -23,6 +23,7 @@ object TvCode {
             "NEC42" -> nec(bits(address, 13) + inverse(address, 13) + bits(command, 8) + inverse(command, 8))
             "Samsung32" -> pulses(38, 4500, 4500, 550, 550, 1650,
                 bits(address, 8) + bits(address, 8) + bits(command, 8) + inverse(command, 8), frames = 2, every = 108_000)
+            "Samsung36" -> samsung36(bits(address, 16), bits(command, 20))
             "Pioneer" -> pulses(40, 8500, 4225, 500, 500, 1500,
                 bits(address, 8) + inverse(address, 8) + bits(command, 8) + inverse(command, 8), frames = 2, every = 90_000)
             "RCA" -> pulses(56, 4000, 4000, 500, 1000, 2000,
@@ -62,6 +63,17 @@ object TvCode {
         }
         frame += flash
         return repeated(khz, frame, frames, every)
+    }
+
+    /** Samsung soundbars: two parts with a long gap between them. Twice, as their remotes do for a short press. */
+    private fun samsung36(first: List<Boolean>, second: List<Boolean>): Signal {
+        val frame = mutableListOf<Int>()
+        for (part in listOf(first, second)) {
+            frame += listOf(if (part === first) 4500 else 500, 4500)
+            for (bit in part) frame += listOf(500, if (bit) 1500 else 500)
+        }
+        frame += 500
+        return repeated(38, frame, frames = 2, every = frame.sum() + 55_000)
     }
 
     /** [frame] ends on a flash; the silence after it fills up to [every]. */

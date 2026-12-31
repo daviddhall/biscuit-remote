@@ -43,6 +43,18 @@ class TvCodeTest {
         assertEquals(listOf(1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 1, 1, 1, 1, 1, 1), a.dropLast(1).map { it / 889 })
     }
 
+    /** Power as recorded from a real AH59-02692P soundbar remote, start of the first of two rounds. */
+    @Test
+    fun samsungSoundbarCodesLookLikeTheRemoteAndGoOutTwice() {
+        val recorded = "4567 4454 549 481 522 481 523 480 498 506 498 1509 499 1509 523 480 499 505 523 1484 523 1484 523 1485 521 1487 520 484 519 485 519 485 519 471 519 4488 " +
+            "518 485 519 485 518 485 519 485 518 485 519 485 519 485 519 485 519 1489 519 1489 518 1489 518 485 519 1489 518 1490 518 1490 517 1490 518 486 518 486 518 486 518 1490 518"
+        val signal = TvCode.signal("Samsung36:F30:8F700").timings
+        val first = recorded.split(' ').map(String::toInt)
+        assertEquals(2 * (first.size + 1), signal.size)
+        first.forEachIndexed { i, real -> assertEquals("timing $i", real.toDouble(), signal[i].toDouble(), 80.0) }
+        assertArrayEquals(signal.copyOfRange(0, 78), signal.copyOfRange(78, 156))
+    }
+
     /** Set PUCK_DUMP to a file to write every library code's timings, for comparing with another source. */
     @Test
     fun everyCodeInTheAppFitsThePuck() {

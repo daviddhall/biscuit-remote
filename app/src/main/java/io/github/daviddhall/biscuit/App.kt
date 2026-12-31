@@ -14,6 +14,9 @@ interface App {
     /** The remote, or the welcome screen before there is a TV. */
     fun home()
 
+    /** The remote with a strip to flip through [options], the same TV with other codes. Nothing changes until one is kept. */
+    fun tryCodes(options: List<Tv>, bar: Boolean)
+
     /** Sends one press of a button. Connects first if it must. [done] hears whether it went out. */
     fun send(spoken: String, code: String, done: (Boolean) -> Unit = {})
     fun blink()

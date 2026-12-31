@@ -22,6 +22,20 @@ class Library(
         return if (maker == null) null to common else maker.name to maker.families
     }
 
+    /** [tv] with each of the code sets it could have, including the one it has now. */
+    fun others(tv: Tv): List<Tv> = origin(tv).second.map { tv.copy(codes = it.codes) }.withNow(tv)
+
+    /** The same for its soundbar. */
+    fun otherBars(tv: Tv): List<Tv> {
+        val bar = tv.bar ?: return emptyList()
+        val makers = barBrands.filter { maker -> maker.families.any { it.codes == bar.codes } }
+        val families = (makers.find { it.name == bar.brand } ?: makers.firstOrNull())?.families ?: barCommon
+        return families.map { tv.copy(bar = bar.copy(codes = it.codes)) }.withNow(tv)
+    }
+
+    /** Codes from an older version of the app may not be in the library any more. */
+    private fun List<Tv>.withNow(tv: Tv) = if (tv in this) this else listOf(tv) + this
+
     companion object {
         fun load(context: Context): Library {
             fun read(name: String) = JSONObject(context.assets.open(name).bufferedReader().use { it.readText() })

@@ -45,6 +45,8 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
     private lateinit var frame: FrameLayout
     private var page: Page? = null
     private var remote: RemoteScreen? = null
+    /** The TV the remote on the screen works, which may have codes that are only being tried. */
+    private var shown: Tv? = null
     private val lines = ArrayDeque<String>()
     private var afterPermission: (() -> Unit)? = null
     private var afterRefusal: (() -> Unit)? = null
@@ -132,6 +134,22 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
         val screen = RemoteScreen(kit, tv, this)
         show(Page(screen.root, null, screen::flash, screen::showStatus))
         remote = screen
+        shown = tv
+    }
+
+    override fun tryCodes(options: List<Tv>, bar: Boolean) = tryCode(options, options.indexOf(store.tvs.find { it.id == options[0].id }).coerceAtLeast(0), bar)
+
+    private fun tryCode(options: List<Tv>, at: Int, bar: Boolean) {
+        val tv = options[at]
+        val screen = RemoteScreen(kit, tv, this, RemoteScreen.Trying(at, options.size, tv in store.tvs, bar, { tryCode(options, it, bar) }) {
+            val kept = if (bar) tv.copy(bar = tv.bar?.copy(tested = true)) else tv.copy(tested = true)
+            store.save(kept)
+            store.use(kept)
+            home()
+        })
+        show(Page(screen.root, ::home, screen::flash, screen::showStatus))
+        remote = screen
+        shown = tv
     }
 
     /** Android 13 and later: only listened for while there is a page to go back to, so Android can leave the app its own way. */
@@ -209,11 +227,11 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
     // --- RemoteScreen.Actions ---
 
     override fun onKey(id: String, spoken: String) {
-        store.tv?.code(id)?.let { send(spoken, it) }
+        shown?.code(id)?.let { send(spoken, it) }
     }
 
     override fun onHold(id: String, spoken: String): Long {
-        val message = message(store.tv?.code(id) ?: return HOLD_MS, toggle)
+        val message = message(shown?.code(id) ?: return HOLD_MS, toggle)
         // Skip a turn while the last one is still going out, so nothing keeps running after the finger lifts.
         if (link.idle) link.send(spoken) { message }
         return maxOf(HOLD_MS, PuckMessage.millis(message) + 30)
@@ -221,7 +239,7 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
 
     override fun onMissing(id: String, spoken: String) {
         toast?.cancel()
-        toast = Toast.makeText(this, "Biscuit has no \u201c$spoken\u201d code for this ${if (store.tv?.isBar(id) == true) "soundbar" else "TV"}.", Toast.LENGTH_SHORT).also { it.show() }
+        toast = Toast.makeText(this, "Biscuit has no \u201c$spoken\u201d code for this ${if (shown?.isBar(id) == true) "soundbar" else "TV"}.", Toast.LENGTH_SHORT).also { it.show() }
     }
 
     override fun onTvs() = Pages(this).tvs()
@@ -256,7 +274,7 @@ class MainActivity : Activity(), App, PuckLink.Listener, RemoteScreen.Actions {
         KeyEvent.KEYCODE_VOLUME_UP -> "volup" to "Volume up"
         KeyEvent.KEYCODE_VOLUME_DOWN -> "voldown" to "Volume down"
         else -> null
-    }?.takeIf { remote?.blocked == false && store.sideButtons && store.tv?.code(it.first) != null }
+    }?.takeIf { remote?.blocked == false && store.sideButtons && shown?.code(it.first) != null }
 
     // --- permission ---
 
