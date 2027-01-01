@@ -12,7 +12,7 @@ The old PUCK app is gone from Google Play. If you still have your puck, Biscuit 
 - Remembers several TVs.
 - Changes the volume with your phone's volume buttons while the app is open.
 - Can send volume and mute to a soundbar or receiver instead of the TV. This part is new and hasn't been tried on a real soundbar, so I'd love to hear how yours does.
-- Works without internet. There is no account and it collects nothing. The app doesn't even ask Android for internet access.
+- Works without internet. There is no account and it collects nothing. The app doesn't even ask Android for internet access. The only way I hear from you is if you fill in the form below.
 
 ## What you need
 
@@ -44,7 +44,9 @@ If the volume works but other buttons don't, tap **Try other codes** at the bott
 
 Did it work with your TV, soundbar or hotel room? Did it not? Both help the next person, and I can only try the TVs I own.
 
-[Fill in the short report](../../issues/new?template=device-report.yml). You need a free GitHub account, and your report is public. For anything else, [open an issue](../../issues/new).
+Tap **Tell me if it works** in the app, or [fill in the short form](https://docs.google.com/forms/d/e/1FAIpQLSdUG6JFYND1_R8pE3B5C-l_50KJAn7zCyjD5JuUr6JByuRSKA/viewform). You don't need an account, and I don't ask for your name or email.
+
+If you use GitHub and would like an answer, [report it here](../../issues/new?template=device-report.yml) instead. Those reports are public.
 
 ## Good to know
 

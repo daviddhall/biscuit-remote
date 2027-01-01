@@ -10,7 +10,7 @@ android {
         applicationId = "io.github.daviddhall.biscuit"
         minSdk = 31
         targetSdk = 36
-        versionCode = 11
+        versionCode = 12
         versionName = "1.1"
     }
     compileOptions {

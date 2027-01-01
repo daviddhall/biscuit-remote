@@ -38,7 +38,7 @@ body:
     id: log
     attributes:
       label: Technical log, if something failed
-      description: In the app, open Settings, About Biscuit Remote, Technical log. Hold your finger on the text to copy it.
+      description: In the app, open Settings, About Biscuit Remote, Technical log, and tap Copy.
       render: text
   - type: input
     id: phone

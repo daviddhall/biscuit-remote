@@ -505,6 +505,27 @@ def soundbar_without_the_puck(j):
     j.tap("Yes", "Your soundbar is ready")
 
 
+@journey("It works, and they want to say so. They also copy the technical log.")
+def tell_how_it_went(j):
+    set_up(j)
+    j.tap("Settings")
+    j.tap("The TV isn\u2019t reacting", "Check these first")
+    j.expect("help offers the form too", j.sees("Tell me if it works"))
+    j.back()
+    j.tap("About Biscuit Remote", "collects nothing")
+    j.tap("Technical log", "Copy")
+    j.tap("Copy")
+    j.expect("the log stays on screen after copying", j.sees("Connected in"))
+    j.back()
+    j.back()
+    j.back()
+    j.tap("Living room", "Your TVs")
+    j.tap("Change Living room", "Change this TV")
+    j.tap("Tell me if it works")
+    time.sleep(3)
+    j.expect("the form opens outside the app", APP not in shell("dumpsys window | grep mCurrentFocus"))
+
+
 def main():
     if sys.argv[3:] == ["list"]:
         return print(*JOURNEYS)

@@ -419,6 +419,7 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
             R.drawable.ic_settings to "Do some buttons do nothing? Tap \u201cTry other codes\u201d at the bottom of the remote.",
             R.drawable.ic_tv to "Tap the TV\u2019s name at the top to add another TV or switch.",
         )
+        if (tv.tested) put(Pages(app).reportItem(tv), 28)
     }, { app.home() }))
 
     private fun barFinished(bar: Bar) = app.show(Page(kit.page(null, null, kit.primary("Open the remote") { app.home() }, true) {
@@ -430,6 +431,7 @@ class Setup(private val app: App, private val replacing: Tv? = null, private val
             R.drawable.ic_speaker to "Tap this at the top of the remote for the soundbar\u2019s own power, input and bass.",
             R.drawable.ic_settings to "Do some buttons do nothing? Another code may fit better: Settings, \u201cSoundbar\u201d.",
         )
+        app.store.tv?.takeIf { bar.tested && it.bar == bar }?.let { put(Pages(app).reportItem(it, true), 28) }
     }, { app.home() }))
 
     // --- pieces ---

@@ -1,10 +1,13 @@
 package io.github.daviddhall.biscuit
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -51,6 +54,7 @@ class Pages(private val app: App) {
             put(kit.item("Try other codes", "On the remote itself, with all its buttons") { others(tv) { edit(tv) } }, 24)
             put(kit.item("Pick another brand", "The name stays") { setup.start() }, 10)
             put(barItem(tv) { edit(tv) }, 10)
+            put(reportItem(tv), 10)
             put(kit.item("Remove this TV", color = look.hot) { remove(tv) }, 28)
         }, ::tvs))
     }
@@ -73,20 +77,27 @@ class Pages(private val app: App) {
         if (bar.tested && others.size > 1) put(kit.item("Try other codes", "On the remote itself, with all its buttons") { app.tryCodes(others, true) }, 24)
         if (!bar.tested) put(kit.item("Test it now", "One button shows if its codes are right") { setup.start() }, 24)
         put(kit.item("Pick another brand") { setup.startOver() }, 10)
-        put(kit.item("Tell us if it works", "Opens GitHub in your browser. You see the message before you send it.") { report(bar) }, 10)
+        put(reportItem(tv, true), 10)
         put(kit.item("Remove the soundbar", "Volume and mute go back to the TV", color = look.hot, end = null) {
             app.store.save(tv.copy(bar = null))
             app.home()
         }, 28)
     }, back))
 
-    private fun report(bar: Bar) {
-        // The start of a code is enough to find it in the library. Whole recorded ones are too long for a link.
-        val text = "Brand and model: ${bar.brand} \nWhat works: \nWhat doesn\u2019t: \n\nVolume up code: ${bar.codes["volup"]?.take(80)}"
-        val link = Uri.parse("https://github.com/daviddhall/biscuit-remote/issues/new").buildUpon()
-            .appendQueryParameter("title", "Soundbar: ${bar.brand}").appendQueryParameter("body", text).build()
+    /** Leads to the form about [tv], or about its soundbar. */
+    fun reportItem(tv: Tv, bar: Boolean = false) =
+        kit.item("Tell me if it works", "Opens a short form in your browser, with the brand and your phone\u2019s model filled in") { report(tv, bar) }
+
+    private fun report(tv: Tv, bar: Boolean) {
+        val library = app.library
+        val sound = tv.bar?.takeIf { bar }
+        val kind = if (sound != null) Report.BAR else if (library.hotels.any { it.name == library.origin(tv).first }) Report.HOTEL else Report.TV
+        val all = if (sound != null) library.otherBars(tv).mapNotNull { it.bar?.codes } else library.others(tv).map { it.codes }
+        val version = kit.context.packageManager.getPackageInfo(kit.context.packageName, 0).versionName
+        val link = Report.link(kind, sound?.brand ?: tv.brand, sound?.codes ?: tv.codes, all,
+            "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}", version, app.status.firmware)
         try {
-            kit.context.startActivity(Intent(Intent.ACTION_VIEW, link))
+            kit.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
         } catch (e: ActivityNotFoundException) {
             Toast.makeText(kit.context, "There\u2019s no browser on this phone.", Toast.LENGTH_SHORT).show()
         }
@@ -216,6 +227,7 @@ class Pages(private val app: App) {
         app.store.tv?.let { tv -> kit.primary("Try other codes") { others(tv, ::help) } }) {
         put(kit.label("Check these first. If only some buttons work, try other codes.", 16f, look.dim))
         Setup(app).tips(this)
+        app.store.tv?.let { put(reportItem(it), 24) }
     }, ::settings))
 
     private fun about() = app.show(Page(kit.page("About Biscuit Remote", ::settings) {
@@ -228,10 +240,16 @@ class Pages(private val app: App) {
         put(kit.item("Technical log", "For finding out why something fails") { log() }, 20)
     }, ::settings))
 
-    private fun log() = app.show(Page(kit.page("Technical log", ::about) {
+    private fun log() = app.show(Page(kit.page("Technical log", ::about, kit.primary("Copy") { copyLog() }) {
         put(kit.label(app.log.joinToString("\n").ifEmpty { "Nothing yet." }, 12f, look.dim).apply {
             typeface = Typeface.MONOSPACE
             setTextIsSelectable(true)
         })
     }, ::about))
+
+    private fun copyLog() {
+        kit.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Biscuit log", app.log.joinToString("\n")))
+        // Newer versions of Android show that by themselves.
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) Toast.makeText(kit.context, "Copied", Toast.LENGTH_SHORT).show()
+    }
 }
