@@ -11,7 +11,7 @@ The old PUCK app is gone from Google Play. If you still have your puck, Biscuit 
 - Has codes for 114 TV brands and 7 hotel TV systems.
 - Remembers several TVs.
 - Changes the volume with your phone's volume buttons while the app is open.
-- Can send volume and mute to a soundbar or receiver instead of the TV. This part is new, so expect some rough edges.
+- Can send volume and mute to a soundbar or receiver instead of the TV. This part is new and hasn't been tried on a real soundbar, so I'd love to hear how yours does.
 - Works without internet. There is no account and it collects nothing. The app doesn't even ask Android for internet access.
 
 ## What you need

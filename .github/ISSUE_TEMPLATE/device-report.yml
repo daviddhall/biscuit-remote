@@ -24,6 +24,7 @@ body:
     attributes:
       label: Did it work?
       options:
+        - Pick one
         - Yes, every button I tried
         - Some buttons
         - No, nothing happened
