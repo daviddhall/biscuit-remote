@@ -1,52 +1,58 @@
 # Biscuit Remote: an unofficial Android app for the PUCK 2
 
-A free Android remote app for the SmashToast PUCK 2 (getpuck.com), the little gadget that takes button presses from your phone over Bluetooth and sends them to your TV as infrared (IR).
+Biscuit Remote is a free Android app for the SmashToast PUCK 2 (getpuck.com), the little gadget that takes button presses from your phone over Bluetooth and sends them to your TV as infrared.
 
-The old PUCK app is gone from Google Play. If you still have the puck, Biscuit Remote makes it work again.
+The old PUCK app is gone from Google Play. If you still have your puck, Biscuit Remote makes it work again.
 
 <img src="docs/remote.png" width="270" alt="The Biscuit remote: power, volume, arrows, channels and a row of streaming buttons">
 
+## What it does
+
+- Has codes for 114 TV brands and 7 hotel TV systems.
+- Remembers several TVs.
+- Changes the volume with your phone's volume buttons while the app is open.
+- Can send volume and mute to a soundbar or receiver instead of the TV. This part is new, so expect some rough edges.
+- Works without internet. There is no account and it collects nothing. The app doesn't even ask Android for internet access.
+
 ## What you need
 
-- **A PUCK 2.** That's the one Biscuit is made for and tested with. PUCKmed and PUCKpro should work too, but nobody has tried them yet. The first PUCK from 2014 is unknown.
-- **A phone with Android 12 or newer.** It was tested on a Galaxy S25 Ultra. Nobody has tried it with a puck on Android 12 yet.
+- **A PUCK 2.** PUCKmed and PUCKpro are closely related and should work too. The first PUCK from 2014 may not.
+- **A phone with Android 12 or newer.**
 
-There is no iPhone version. The old PUCK app for iPhone was still in the App Store in December 2026. We haven't tried it.
+There is no iPhone version, but the old PUCK app for iPhone was still in the App Store in December 2026.
 
 ## Install it
 
-1. On your phone, open the [latest release](../../releases/latest) and download the `.apk` file.
-2. Open the file. Android asks whether your browser may install apps. Allow it, then go back and tap Install.
-3. Android may also warn that it doesn't know this app. That's because it doesn't come from Google Play.
-4. Close the old PUCK app if you have it. Only one app can use the puck at a time.
-5. Open Biscuit Remote. It finds your puck (a small green light on top shows which one), asks for your TV's brand, and has you test one button. If the TV doesn't react, tap No and it tries the next set of codes.
+Biscuit Remote isn't on Google Play, so you download it here.
 
-If the volume works but other buttons don't, tap "Try other codes" at the bottom of the remote. You can flip through the code sets on the remote itself and keep the best one.
+1. On your phone, open the [latest release](../../releases/latest).
+2. Under **Assets**, tap the file that ends in `.apk`. You don't need the source code files.
+3. Open the downloaded file. Android asks whether your browser may install apps. Allow it, then go back and tap **Install**.
+4. Android may warn that it doesn't know this app. That's because it doesn't come from Google Play.
 
-## What it does
+The app can't update itself. New versions appear on the same page.
 
-- Works with 114 TV brands and seven hotel TV systems.
-- Remembers several TVs.
-- Can send volume and mute to a soundbar or receiver instead of the TV (68 brands). This is new and nobody has tried it on a real one yet. If you do, [tell us](../../issues/new) what works.
-- Your phone's volume buttons change the volume while Biscuit is open.
-- Works without internet. There is no account and it collects nothing. The app doesn't even ask Android for internet access.
+## Set up your TV
 
-## It doesn't work with my TV
+1. Close the old PUCK app if you still have it. Only one app can use the puck at a time.
+2. Open Biscuit Remote and let it find nearby devices when Android asks. A small green light on top of the puck shows which one it found.
+3. Pick your TV's brand and test one button. If the TV doesn't react, tap **No** and the app tries the next set of codes.
 
-[Open an issue](../../issues/new) and tell us:
+If the volume works but other buttons don't, tap **Try other codes** at the bottom of the remote. You can flip through the sets and keep the best one.
 
-- the brand and model of the TV
-- which buttons work and which don't
-- your phone and its Android version
-- the technical log (Settings, About Biscuit Remote, Technical log)
+## Tell me how it went
+
+Did it work with your TV, soundbar or hotel room? Did it not? Both help the next person, and I can only try the TVs I own.
+
+[Fill in the short report](../../issues/new?template=device-report.yml). You need a free GitHub account, and your report is public. For anything else, [open an issue](../../issues/new).
 
 ## Good to know
 
-Biscuit Remote is unofficial. It isn't made or supported by SmashToast, the company behind PUCK. Brand names belong to their owners and only say which TVs a code is for.
+Biscuit Remote is an unofficial hobby project. It isn't made or supported by SmashToast, the company behind PUCK. Brand names belong to their owners and only say which TVs a code is for.
 
 It was written with a lot of help from AI (Claude), and tested on a real puck and a real TV. It comes without any warranty.
 
-## Build it yourself
+## For developers: build it yourself
 
 You need the Android SDK and Java 17 or 21. Then run `./gradlew testDebugUnitTest assembleDebug`.
 
@@ -58,6 +64,6 @@ battery or belong to the neighbour: see `app/src/debug/java/io/github/daviddhall
 
 ## Credits and license
 
-- Our code is under the [MIT license](LICENSE).
+- The app's code is under the [MIT license](LICENSE).
 - The TV codes come from [Flipper-IRDB](https://github.com/Lucaslhm/Flipper-IRDB) and are not covered by that license. See [TV-CODES.md](TV-CODES.md).
 - The button icons are Google's [Material icons](https://github.com/google/material-design-icons), under the [Apache 2.0 license](docs/apache-2.0.txt).

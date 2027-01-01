@@ -1,0 +1,45 @@
+name: Did it work with your TV or soundbar?
+description: Tell me what worked and what didn't. "It works" is just as useful.
+title: "Report: "
+body:
+  - type: dropdown
+    id: device
+    attributes:
+      label: What did you try it with?
+      options:
+        - TV
+        - Hotel TV
+        - Soundbar or receiver
+    validations:
+      required: true
+  - type: input
+    id: brand
+    attributes:
+      label: Brand, and the model if you know it
+      description: The model is usually on a sticker on the back. For a hotel TV, the name of the hotel helps too.
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Did it work?
+      options:
+        - Yes, every button I tried
+        - Some buttons
+        - No, nothing happened
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Which buttons worked, and which didn't?
+  - type: textarea
+    id: log
+    attributes:
+      label: Technical log, if something failed
+      description: In the app, open Settings, About Biscuit Remote, Technical log. Hold your finger on the text to copy it.
+      render: text
+  - type: input
+    id: phone
+    attributes:
+      label: Your phone and its Android version
